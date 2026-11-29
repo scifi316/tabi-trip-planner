@@ -13,6 +13,7 @@ import { openPlace, selectedPlaceId } from './place.js';
 import { openAddOne, openImport } from './add.js';
 import { myPosition, locateOnce, setFollowGps } from './location.js';
 import { planMotion } from './cluster-motion.js';
+import { initLeaveCard } from './legs.js';
 
 let map;
 let styleUrl = null;
@@ -105,6 +106,7 @@ export function initMap() {
   setupLongPress();
   setupSearch();
   setupControls();
+  initLeaveCard(); // on a travel day: when to leave for the next flight or train
 
   on('places', () => { renderPlaces(); renderStrip(); });
   on('photos', () => renderStrip());

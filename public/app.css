@@ -1226,6 +1226,46 @@ button.emoji-cell:hover { background: var(--surface-3); }
 .pick-actions { display: flex; gap: 8px; }
 .pick-actions .btn { flex: 1; }
 
+/* ---------- travel days: flights and trains, and the leave-by card (TA-37) ----------
+   On a travel day a card under the friend row says when to leave for the next flight or train. It turns
+   amber in the last hour, red once it's time to go. Made small, it's a pill until that last hour. */
+.leave-card {
+  position: absolute; z-index: 5; top: calc(var(--safe-t) + 104px); left: 10px; right: 62px; max-width: 460px;
+  display: flex; align-items: center; gap: 10px; padding: 10px 10px 10px 12px; border-radius: var(--r-l);
+  background: var(--surface); color: var(--ink); box-shadow: var(--shadow); border-left: 5px solid var(--accent);
+}
+.leave-card[hidden] { display: none; }
+.leave-card[data-state="soon"] { border-left-color: var(--c-maybe); }
+.leave-card[data-state="go"], .leave-card[data-state="late"] { border-left-color: var(--danger); }
+.leave-ico { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 12px; background: var(--accent-soft); color: var(--accent); }
+.leave-card[data-state="soon"] .leave-ico { background: color-mix(in srgb, var(--c-maybe) 18%, var(--surface)); color: var(--c-maybe); }
+.leave-card[data-state="go"] .leave-ico, .leave-card[data-state="late"] .leave-ico { background: color-mix(in srgb, var(--danger) 14%, var(--surface)); color: var(--danger); }
+.leave-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; border: 0; padding: 0; background: none; color: inherit; text-align: left; cursor: pointer; }
+.leave-title { font-size: 12.5px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.leave-num { color: var(--ink-3); }
+.leave-main { font-size: 16px; font-weight: 700; line-height: 1.25; }
+.leave-sub { font-size: 13px; color: var(--ink-2); line-height: 1.3; }
+.leave-side { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.leave-side .btn .i { width: 16px; height: 16px; }
+.leave-card.small { right: auto; padding: 0; border-left: 0; border-radius: 999px; }
+.leave-pill { display: flex; align-items: center; gap: 6px; height: 36px; padding: 0 10px 0 12px; border: 0; border-radius: 999px; background: none; color: var(--ink); font-size: 13.5px; font-weight: 700; white-space: nowrap; }
+.leave-pill .i { color: var(--accent); }
+.screen-map.has-leave .follow-chip { top: calc(var(--safe-t) + 112px + var(--leave-h, 70px)); }
+.leg-badge .i { width: 22px; height: 22px; }
+.leg-times { display: flex; align-items: center; gap: 10px; margin: 2px 0 10px; }
+.leg-times > div { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.leg-times b { font-size: 22px; }
+.leg-times span { font-size: 13.5px; color: var(--ink-2); }
+.leg-times > .i { flex: none; color: var(--ink-3); }
+.leg-why { margin: 0 0 8px; font-size: 14.5px; line-height: 1.4; }
+.leg-list-head { margin: 22px 0 8px; font-size: 15px; }
+.itin-leg { margin-top: -6px; }
+@media (orientation: landscape) and (max-height: 520px) {
+  .leave-card { top: calc(var(--safe-t) + 54px); left: 8px; right: auto; width: var(--top-w); }
+  .leave-card.small { width: auto; }
+  .screen-map.has-leave .follow-chip { top: calc(var(--safe-t) + 54px); }
+}
+
 /* ---------- chat ----------
    Each chat wears its line colour as a station roundel: indigo for Everyone, a subgroup's own colour
    for its chat. The same colour runs under the conversation header. Bubbles stay quiet. */

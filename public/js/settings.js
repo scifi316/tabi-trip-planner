@@ -174,7 +174,7 @@ export function render() {
     <section class="section"><h2>Group</h2><div class="card">
       <div class="row"><div class="grow"><div class="label">Subgroups</div><div class="help">${state.subgroups.length ? `${state.subgroups.length} subgroup${state.subgroups.length > 1 ? 's' : ''}` : 'For when the group splits up for a day or two.'}</div></div>
         <button class="btn small" data-subgroups>${icon('users')}Manage</button></div>
-      <div class="row"><div class="grow"><div class="label">Where we’re staying</div><div class="help">${(state.stays || []).length ? (state.stays || []).map((x) => esc(x.name)).join(', ') : 'Add your hotel or Airbnb. It shows on the map as “Home”.'}</div></div>
+      <div class="row"><div class="grow"><div class="label">Stays and travel</div><div class="help">${(state.stays || []).length ? (state.stays || []).map((x) => esc(x.name)).join(', ') : 'Add your hotel or Airbnb. It shows on the map as “Home”.'}${(state.legs || []).length ? ` · ${(state.legs || []).length === 1 ? '1 flight or train' : `${(state.legs || []).length} flights and trains`}` : ''}</div></div>
         <button class="btn small" data-stays>${icon('home')}Stays</button></div>
       <div class="row"><div class="grow"><div class="label">Custom emojis</div><div class="help">${(state.customEmojis || []).length
         ? `${(state.customEmojis || []).slice(0, 8).map((e) => `<img class="cemoji inline" src="${esc(e.url)}" alt=":${esc(e.name)}:">`).join('')} ${state.customEmojis.length} made by the group, for reactions.`

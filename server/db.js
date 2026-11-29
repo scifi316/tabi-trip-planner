@@ -239,6 +239,25 @@ export function openDb(dataDir) {
       updated_at INTEGER,
       deleted_at INTEGER
     );
+    -- Travel legs (TA-37): flights, trains, buses and ferries between stays. Times are the trip's local time.
+    -- group_id set: only that subgroup is on it (their leave-by card); otherwise everyone.
+    CREATE TABLE IF NOT EXISTS legs (
+      id TEXT PRIMARY KEY,
+      kind TEXT NOT NULL,
+      from_name TEXT NOT NULL, from_lat REAL NOT NULL, from_lng REAL NOT NULL,
+      to_name TEXT NOT NULL, to_lat REAL NOT NULL, to_lng REAL NOT NULL,
+      depart_day TEXT NOT NULL, depart_time TEXT NOT NULL,
+      arrive_day TEXT, arrive_time TEXT,
+      number TEXT,
+      buffer_min INTEGER,
+      travel_min INTEGER,
+      group_id TEXT,
+      notes TEXT,
+      created_by INTEGER,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER,
+      deleted_at INTEGER
+    );
     -- Group chat: "trip" for everyone, "g:<subgroup id>" for a subgroup's members.
     CREATE TABLE IF NOT EXISTS chat_messages (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
