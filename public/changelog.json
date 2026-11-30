@@ -2,6 +2,19 @@
   "about": "What's new in Tabi, newest first. Every release that changes package.json's version adds an entry here in the same pull request (test/changelog.test.mjs checks). Write changes for the people using the app, one short sentence each.",
   "releases": [
     {
+      "version": "1.8.14",
+      "date": "2026-11-29",
+      "tag": "Pre 1.9",
+      "tickets": ["TA-37"],
+      "changes": [
+        "Add the trip's flights and trains, with who's going, from Stays and travel in Settings.",
+        "On a travel day, a card at the top of the map says when to leave your stay, or when to be at the airport if you've checked out.",
+        "The card counts down in the last hour, turns red when it's time to go, and has directions to the airport or station.",
+        "Tap the card to see how the time was worked out, and set your own travel time if the guess from the distance is off.",
+        "Flights and trains show on their day in the itinerary, under where you're staying."
+      ]
+    },
+    {
       "version": "1.8.13",
       "date": "2026-11-27",
       "tickets": ["TA-36"],

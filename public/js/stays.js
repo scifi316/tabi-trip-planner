@@ -3,6 +3,7 @@
 import { state, on, op, emit, today, api } from './store.js';
 import { esc, icon, openSheet, toast, confirmSheet, fmtDay, distanceM, uid } from './ui.js';
 import { myPosition } from './location.js';
+import { legsListHtml, bindLegsList } from './legs.js';
 
 export const stayById = (id) => (state.stays || []).find((s) => s.id === id);
 const covers = (s, d) => (!s.startDay || s.startDay <= d) && (!s.endDay || s.endDay >= d);
@@ -61,19 +62,22 @@ export function openStay(id) {
 
 // ---------- all of them ----------
 export function openStays() {
-  const s = openSheet({ title: 'Where we’re staying', sub: 'Shown on the map as houses. “Home” is tonight’s.', body: '<div data-list></div>' });
+  const s = openSheet({ title: 'Stays and travel', sub: 'Stays show on the map as houses. “Home” is tonight’s.', body: '<div data-list></div>' });
   const render = () => {
     const list = state.stays || [];
     s.body.innerHTML = `${list.length ? `<div class="card" style="margin:0 0 12px;border:1px solid var(--line)">${list.map((x) => `
         <button class="row friend-row-item" data-open="${esc(x.id)}"><span class="stay-badge small">${icon('home', 'small')}</span>
           <span class="grow"><span class="label">${esc(x.name)}${x === stayTonight() ? ' <span class="tag new">Tonight</span>' : ''}</span><span class="help">${esc(whenText(x))}</span></span>${icon('chevron-right')}</button>`).join('')}</div>`
       : '<p class="hint">Add your hotel, Airbnb or ryokan so everyone can find their way back.</p>'}
-      <button class="btn primary block" data-new>${icon('plus')}Add a stay</button>`;
+      <button class="btn primary block" data-new>${icon('plus')}Add a stay</button>
+      ${legsListHtml()}`;
     s.body.querySelectorAll('[data-open]').forEach((b) => b.onclick = () => { s.close(); emit('go', 'map'); openStay(b.dataset.open); });
     s.body.querySelector('[data-new]').onclick = () => openStayEditor();
+    bindLegsList(s.body, () => s.close());
   };
   render();
   const off = on('stays', () => (s.closed ? off() : render()));
+  const offLegs = on('legs', () => (s.closed ? offLegs() : render()));
 }
 
 // ---------- adding or changing one ----------

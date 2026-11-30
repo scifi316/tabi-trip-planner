@@ -78,6 +78,11 @@ await op(C.Kai, 'place.vote', { id: 'p_seed0008', value: 'down' });
 
 await op(K, 'group.save', { group: { id: 'g_seedramen', name: 'Ramen crew', color: '#E60012', memberIds: [id.Sam, id.Kai] } });
 await op(K, 'stay.save', { stay: { id: 's_seedhotel', name: 'Shinjuku hotel', address: '2-chōme Nishi-Shinjuku, Shinjuku', lat: 35.6905, lng: 139.6917, startDay: day(-2), endDay: day(9) } });
+// Travel days: a train in about three hours (Tokyo time), so the leave-by card shows on Map, and a flight later on
+const tokyoIn = (min) => new Date(Date.now() + min * 60e3).toLocaleString('sv', { timeZone: 'Asia/Tokyo' }).slice(0, 16).split(' '); // [day, HH:MM]
+const [trainDay, trainTime] = tokyoIn(180);
+await op(K, 'leg.save', { leg: { id: 'l_seedtrain', kind: 'train', number: 'Nozomi 21', from: { name: 'Tokyo Station', lat: 35.6812, lng: 139.7671 }, to: { name: 'Kyoto Station', lat: 34.9858, lng: 135.7588 }, departDay: trainDay, departTime: trainTime } });
+await op(K, 'leg.save', { leg: { id: 'l_seedflight', kind: 'flight', number: 'Peach MM111', from: { name: 'Kansai Airport (KIX)', lat: 34.4320, lng: 135.2304 }, to: { name: 'New Chitose (CTS)', lat: 42.7752, lng: 141.6923 }, departDay: day(4), departTime: '13:55', arriveDay: day(4), arriveTime: '15:50', groupId: 'g_seedramen' } });
 
 const split = (amount, who) => { const each = Math.floor(amount / who.length); return who.map((n, i) => ({ userId: id[n], amount: i === 0 ? amount - each * (who.length - 1) : each })); };
 const expense = (eid, title, amount, paidBy, who, category, date) => op(C[paidBy], 'expense.save', { expense: { id: eid, kind: 'expense', title, amount, currency: 'JPY', rate: 1, paidBy: id[paidBy], date, category, splitMode: 'equal', shares: split(amount, who) } });

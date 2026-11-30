@@ -39,6 +39,10 @@ A private, self-hosted web app for a group of friends travelling together: a sha
   - Stays show as houses on the map, never clustered. The one for tonight is marked **Home**.
   - The **Home** chip flies to tonight's stay. Its card has *Directions home*, the address and notes.
   - Japanese addresses with building numbers that aren't on the map fall back to the neighbourhood, and the app says the result is approximate.
+- [x] **Travel days**: add the trip's flights, trains, buses and ferries, for everyone or one subgroup. They show on their day in the itinerary.
+  - On a travel day a card at the top of the map says when to leave: the departure, minus time to be there early (2 h for flights, 20 min for trains), minus the trip from the stay you slept in.
+  - If you check out of that stay before then, it says when to be at the airport or station instead. Checkout counts as 10:00 for now.
+  - The travel time is a guess from the distance until you set your own. The card counts down in the last hour, turns red when it's time to go, and can be made small.
 - [x] **Picture a day**: anyone can add the day's photo, up to 5 for each trip day.
   - Add from the camera button on the day strip, or from the itinerary.
   - Photos are shrunk in the browser (2048 px, a few hundred KB) and location and camera data are removed.
@@ -231,6 +235,8 @@ public/            No-build PWA (plain ES modules)
   js/ready.js      Ready for Japan card, sign-in prompt and Nudge;  js/readycheck.js  its wording
   js/photos.js     Picture a day: adding, viewer, album
   js/stays.js      Where we're staying: houses on the map, Home
+  js/legs.js       Travel days: flights and trains, the leave-by card on the map
+  js/leaveby.js    Leave-by times and the card's words (no DOM, tested in Node)
   js/emoji.js      Custom emojis: editor and picker
   js/chat.js       Group chat: list, conversation, photos, KLIPY GIFs, mentions
   js/android.js    The Android app: download, connect, admin upload

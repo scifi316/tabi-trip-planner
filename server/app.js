@@ -176,6 +176,16 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
   const listStays = () => db.prepare('SELECT * FROM stays WHERE deleted_at IS NULL ORDER BY COALESCE(start_day, \'0\'), created_at').all()
     .map((s) => ({ id: s.id, name: s.name, address: s.address || '', lat: s.lat, lng: s.lng, startDay: s.start_day, endDay: s.end_day, notes: s.notes || '', by: s.created_by }));
   const broadcastStays = () => broadcast({ t: 'stays', stays: listStays() });
+  // ---- travel legs (TA-37) ----
+  const LEG_KINDS = ['flight', 'train', 'bus', 'ferry', 'other'];
+  const LEG_KIND_WORD = { flight: 'a flight', train: 'a train', bus: 'a bus', ferry: 'a ferry', other: 'a journey' };
+  const listLegs = () => db.prepare('SELECT * FROM legs WHERE deleted_at IS NULL ORDER BY depart_day, depart_time, created_at').all()
+    .map((l) => ({
+      id: l.id, kind: l.kind, from: { name: l.from_name, lat: l.from_lat, lng: l.from_lng }, to: { name: l.to_name, lat: l.to_lat, lng: l.to_lng },
+      departDay: l.depart_day, departTime: l.depart_time, arriveDay: l.arrive_day, arriveTime: l.arrive_time, number: l.number || '',
+      bufferMin: l.buffer_min, travelMin: l.travel_min, groupId: l.group_id, notes: l.notes || '', by: l.created_by,
+    }));
+  const broadcastLegs = () => broadcast({ t: 'legs', legs: listLegs() });
   const gifCache = new Map(), gifCount = new Map(); // GIF search: short-lived results, per-person limit
   const activeUsers = () => db.prepare('SELECT id, name FROM users WHERE removed_at IS NULL').all();
   const photoBytes = () => db.prepare('SELECT COALESCE(SUM(bytes), 0) n FROM daily_photos WHERE deleted_at IS NULL').get().n;
@@ -353,6 +363,7 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
       places: db.prepare(`SELECT * FROM places ${admin ? '' : 'WHERE removed_at IS NULL'}`).all().map(placeRow),
       subgroups: listSubgroups(),
       stays: listStays(),
+      legs: listLegs(),
       chats: chat.listFor(me.id),
       expenses: db.prepare('SELECT * FROM expenses WHERE deleted_at IS NULL').all().map(expenseRow).filter((e) => canSeeExpense(me, e)),
       locations: listLocations(),
@@ -2082,6 +2093,60 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
         db.prepare('UPDATE stays SET deleted_at = ? WHERE id = ?').run(now(), prev.id);
         broadcastStays();
         logActivity(user.id, `${user.name} removed the stay ${prev.name}`);
+        return { ok: true };
+      }
+      case 'leg.save': {
+        const l = d.leg || {};
+        if (!/^[\w-]{6,64}$/.test(String(l.id || ''))) fail('Bad leg id');
+        const kind = LEG_KINDS.includes(l.kind) ? l.kind : fail('Pick flight, train, bus, ferry or other.');
+        const end = (p, which) => {
+          const name = str(p?.name, 80);
+          if (!name) fail(`Where does it ${which}? Search for the airport or station.`);
+          const num = (v) => (v == null || v === '' ? NaN : +v); // +null is 0, which is a real spot off Africa
+          const lat = num(p.lat), lng = num(p.lng);
+          if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) fail(`Find where it ${which}s on the map first.`);
+          return { name, lat, lng };
+        };
+        const from = end(l.from, 'leave'), to = end(l.to, 'arrive');
+        const departDay = l.departDay || null, departTime = l.departTime || null;
+        if (!departDay || !departTime) fail('When does it leave? Pick the day and the time.');
+        if (!isDay(departDay)) fail('Dates must look like 2026-03-14');
+        if (!isTime(departTime)) fail('Times must look like 14:30');
+        const arriveTime = l.arriveTime || null, arriveDay = arriveTime ? (l.arriveDay || departDay) : null;
+        if (!isDay(arriveDay)) fail('Dates must look like 2026-03-14');
+        if (!isTime(arriveTime)) fail('Times must look like 14:30');
+        if (arriveTime && `${arriveDay} ${arriveTime}` < `${departDay} ${departTime}`) fail('It has to arrive after it leaves.');
+        const mins = (v, what) => {
+          if (v == null || v === '') return null;
+          const n = Math.round(+v);
+          if (!Number.isFinite(n) || n < 0 || n > 600) fail(`${what} has to be between 0 and 600 minutes.`);
+          return n;
+        };
+        const bufferMin = mins(l.bufferMin, 'Time to be there before'), travelMin = mins(l.travelMin, 'Time to get there');
+        const groupId = l.groupId ? String(l.groupId) : null;
+        if (groupId && !db.prepare('SELECT 1 FROM subgroups WHERE id = ?').get(groupId)) fail('That subgroup is gone. Pick another, or everyone.');
+        const row = [kind, from.name, from.lat, from.lng, to.name, to.lat, to.lng, departDay, departTime, arriveDay, arriveTime, str(l.number, 60), bufferMin, travelMin, groupId, str(l.notes, 400)];
+        const prev = db.prepare('SELECT * FROM legs WHERE id = ? AND deleted_at IS NULL').get(l.id);
+        if (prev) {
+          db.prepare(`UPDATE legs SET kind = ?, from_name = ?, from_lat = ?, from_lng = ?, to_name = ?, to_lat = ?, to_lng = ?, depart_day = ?, depart_time = ?,
+            arrive_day = ?, arrive_time = ?, number = ?, buffer_min = ?, travel_min = ?, group_id = ?, notes = ?, updated_at = ? WHERE id = ?`).run(...row, now(), l.id);
+        } else {
+          if (db.prepare('SELECT 1 FROM legs WHERE id = ?').get(l.id)) fail('That one was removed. Add it again as a new one.');
+          if (db.prepare('SELECT COUNT(*) n FROM legs WHERE deleted_at IS NULL').get().n >= 100) fail('That’s a lot of travel. Remove an old one first.');
+          db.prepare(`INSERT INTO legs(kind, from_name, from_lat, from_lng, to_name, to_lat, to_lng, depart_day, depart_time, arrive_day, arrive_time, number,
+            buffer_min, travel_min, group_id, notes, id, created_by, created_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(...row, l.id, user.id, now());
+        }
+        broadcastLegs();
+        const what = `${LEG_KIND_WORD[kind]}, ${from.name} to ${to.name} on ${departDay} at ${departTime}`;
+        logActivity(user.id, prev ? `${user.name} changed ${what}` : `${user.name} added ${what}`);
+        return { ok: true };
+      }
+      case 'leg.delete': {
+        const prev = db.prepare('SELECT * FROM legs WHERE id = ? AND deleted_at IS NULL').get(String(d.id || ''));
+        if (!prev) fail('That one is already gone.');
+        db.prepare('UPDATE legs SET deleted_at = ? WHERE id = ?').run(now(), prev.id);
+        broadcastLegs();
+        logActivity(user.id, `${user.name} removed ${LEG_KIND_WORD[prev.kind] || 'a journey'}, ${prev.from_name} to ${prev.to_name} on ${prev.depart_day}`);
         return { ok: true };
       }
       case 'photo.like': {
