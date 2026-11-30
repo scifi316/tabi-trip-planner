@@ -290,6 +290,38 @@ export function openDb(dataDir) {
     );
     CREATE INDEX IF NOT EXISTS chat_messages_chat ON chat_messages(chat, id);
     CREATE INDEX IF NOT EXISTS chat_messages_client ON chat_messages(user_id, client_id);
+    -- Games (1.9): played inside a chat, which decides who can watch. kind 'c4' is Connect 4.
+    -- status: invited -> active -> over, or invited -> declined | cancelled.
+    CREATE TABLE IF NOT EXISTS games (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      kind TEXT NOT NULL,
+      chat TEXT NOT NULL,
+      p1 INTEGER NOT NULL,              -- who challenged
+      p2 INTEGER NOT NULL,              -- who was challenged
+      first INTEGER NOT NULL,           -- who moves first
+      status TEXT NOT NULL,
+      result TEXT,                      -- when over: win | draw | resign
+      winner INTEGER,
+      rematch_of INTEGER,
+      rematch_id INTEGER,
+      message_id INTEGER,               -- its card in the chat
+      client_id TEXT,                   -- from the challenger's phone, so a resent challenge makes one game
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      ended_at INTEGER
+    );
+    CREATE INDEX IF NOT EXISTS games_chat ON games(chat, status);
+    -- Every move, in order. A move id from the phone (client_id) makes a resent move land once.
+    CREATE TABLE IF NOT EXISTS game_moves (
+      game_id INTEGER NOT NULL,
+      seq INTEGER NOT NULL,
+      user_id INTEGER NOT NULL,
+      move TEXT NOT NULL,
+      client_id TEXT,
+      created_at INTEGER NOT NULL,
+      PRIMARY KEY (game_id, seq)
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS game_moves_client ON game_moves(game_id, user_id, client_id) WHERE client_id IS NOT NULL;
     CREATE TABLE IF NOT EXISTS chat_reactions (
       message_id INTEGER NOT NULL,
       user_id INTEGER NOT NULL,
@@ -357,6 +389,7 @@ export function openDb(dataDir) {
   // The newest recovery code stays viewable in Settings until its owner confirms they saved it; then only the hash is kept.
   add('users', 'recovery_pending', 'TEXT');
   add('users', 'recovery_ack_at', 'INTEGER');
+  add('chat_messages', 'game_id', 'INTEGER'); // a game's card in the chat (kind 'game')
   restoreFormerMembers(db);
   return db;
 }

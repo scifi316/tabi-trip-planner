@@ -16,6 +16,7 @@ export const KINDS = {
   help: { label: 'Sign-in help', help: 'Someone who forgot their password asks for a reset link. Admins only.', icon: 'lock', admin: true },
   chatMentions: { label: 'Chat: mentions and replies', help: 'Someone @mentions you, or replies to one of your messages.', icon: 'chat' },
   chatAll: { label: 'Chat: every message', help: 'Every new message in your chats, a few at a time. Off to start with.', icon: 'chat' },
+  games: { label: 'Games', help: 'Someone challenges you, it’s your turn, or a game ends. Not while that game is on your screen.', icon: 'game' },
   photos: { label: 'Picture a day', help: 'Someone adds a photo of the day, and an evening reminder if the day has none yet.', icon: 'camera' },
   reactions: { label: 'Waves and reactions', help: 'Someone sends you a 👋 or another emoji. Turning this off also stops them popping up on screen.', icon: 'smile' },
   // Always on: changes to your own password or recovery code. Not a switch.
@@ -153,6 +154,8 @@ export async function openTarget(n) {
   } else if (ref.type === 'reaction' && userById(ref.id) && +ref.id !== state.me?.id) {
     emit('go', 'map');
     (await import('./friends.js')).openFriend(+ref.id, { pinpoint: true });
+  } else if (ref.type === 'game' && ref.id) {
+    (await import('./games.js')).openGame(+ref.id);
   } else if (ref.type === 'chat' && ref.id) {
     emit('go', 'chat');
     (await import('./chat.js')).openChat(String(ref.id));
