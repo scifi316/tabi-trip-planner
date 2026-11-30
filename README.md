@@ -88,6 +88,9 @@ A private, self-hosted web app for a group of friends travelling together: a sha
   - Unread counts on the Chat tab and each chat, and a "New messages" line. Messages typed offline wait and send when you reconnect, once each.
   - Notifications (lock screen too) for @mentions and replies by default; "every message" is a switch, merged per chat. Nothing is sent about a chat you have open.
   - Phones show the list, then the conversation full screen; computers show both side by side. 30 messages a minute per person; photos share a space cap (`CHAT_MEDIA_LIMIT_MB`).
+- [x] **Connect 4** (1.8.15, Pre 1.9), played inside a chat: challenge someone from the chat's games button or their friend card, and everyone in that chat can watch live. Only the two players move.
+  - The server checks every move with the same rules module the app runs (`public/js/games/`), so nobody can play out of turn or on an out-of-date board; a move resent after a dropped connection lands once.
+  - Each game has a card in its chat; the games list shows your turn, games being played, and recent results. Rematch, and the other player goes first.
 - [x] Always-on sharing through the free **OwnTracks** app (built-in endpoint). Friends also show up inside OwnTracks.
   - Settings shows what Tabi last heard from OwnTracks for you:
     - **Working**, with the time, battery and accuracy
@@ -112,6 +115,7 @@ A private, self-hosted web app for a group of friends travelling together: a sha
   - admins only: someone removes a place, so it can be brought back from Previously interested
   - someone sends you an emoji reaction
   - chat: someone @mentions you or replies to you; optionally every message
+  - games: a challenge, your turn and how it ended (not while that game is on screen)
   - picture a day: someone adds a photo, and the evening reminder
 
   Unread ones show as a red **!** on your picture, and as a badge on the home-screen icon where the phone supports it. Tap your picture to read them; tapping one takes you to the place, expense, subgroup or person. Repeats of the same thing within 15 minutes update one notification instead of piling up.
@@ -215,6 +219,7 @@ server/ready.js    Ready for Japan: each person's setup checks, and what each ph
 server/push.js     Web Push: encryption (RFC 8291) and signing (RFC 8292) with Node’s own crypto, no extra dependencies
 server/images.js   Reads image sizes from file headers (profile photo checks)
 server/chat.js     Group chat: who's in which chat, messages, mentions, reactions, unread counts
+server/games.js    Games: challenges, moves checked with the shared rules, rematches, who can watch
 server/apk.js      The uploaded Android app: version and signing key read from the APK
 server/money.js    Expense validation;  server/links.js  map-link parsing;  server/db.js  schema
 public/            No-build PWA (plain ES modules)
@@ -239,6 +244,8 @@ public/            No-build PWA (plain ES modules)
   js/leaveby.js    Leave-by times and the card's words (no DOM, tested in Node)
   js/emoji.js      Custom emojis: editor and picker
   js/chat.js       Group chat: list, conversation, photos, KLIPY GIFs, mentions
+  js/games.js      Games: the board, the games list for a chat, cards in the chat
+  js/games/        Game rules shared with the server (connect4.js)
   js/android.js    The Android app: download, connect, admin upload
 android/           Tabi for Android (Kotlin): full-screen Tabi plus background location; see docs/ANDROID.md
 .github/workflows/android.yml  Builds the APK on GitHub
