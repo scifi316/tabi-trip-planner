@@ -2,6 +2,15 @@
   "about": "What's new in Tabi, newest first. Every release that changes package.json's version adds an entry here in the same pull request (test/changelog.test.mjs checks). Write changes for the people using the app, one short sentence each.",
   "releases": [
     {
+      "version": "1.8.15",
+      "date": "2026-11-30",
+      "tickets": ["TA-41"],
+      "changes": [
+        "Fixed a problem where one person's bubble on the map, or their picture in Settings, could cover the whole screen for everyone.",
+        "Anyone it already affected gets a normal colour when the server updates, including people who have left the trip."
+      ]
+    },
+    {
       "version": "1.8.14",
       "date": "2026-11-29",
       "tag": "Pre 1.9",

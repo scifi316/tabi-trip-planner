@@ -7,7 +7,7 @@ import { emojiHtml } from './emoji.js';
 import { dayPhotoButton, bindDayPhotoButtons } from './photos.js';
 import { dressStyle, satelliteOn, setSatellite } from './basemap.js';
 import { openStay, openStays, openStayEditor, stayFor, stayTonight } from './stays.js';
-import { $, esc, icon, avatar, initials, STATUS, fmtDay, ago, debounce, toast, closePeekSheets, openSheet } from './ui.js';
+import { $, esc, icon, avatar, initials, cssColor, STATUS, fmtDay, ago, debounce, toast, closePeekSheets, openSheet } from './ui.js';
 import { meMarkerKey, meMarkerHtml, meMarkerLabel, meChipAvatar } from './memarker.js';
 import { openPlace, selectedPlaceId } from './place.js';
 import { openAddOne, openImport } from './add.js';
@@ -594,7 +594,7 @@ function renderFriends() {
     fm.marker.setLngLat([loc.lng, loc.lat]);
     fm.el.classList.toggle('stale', stale);
     const ug = groupOf(u.id);
-    fm.el.innerHTML = `<div class="bubble" style="background:${esc(u.color)}${ug ? `;border-color:${esc(ug.color)}` : ''}">${esc(initials(u.name))}${u.avatar ? `<img src="${esc(u.avatar)}" alt="" onerror="this.remove()">` : ''}</div><div class="tail"></div><div class="label">${esc(u.name)}${stale ? ` <span class="faint">${ago(loc.ts)}</span>` : ''}</div>`;
+    fm.el.innerHTML = `<div class="bubble" style="background:${cssColor(u.color)}${ug ? `;border-color:${cssColor(ug.color)}` : ''}">${esc(initials(u.name))}${u.avatar ? `<img src="${esc(u.avatar)}" alt="" onerror="this.remove()">` : ''}</div><div class="tail"></div><div class="label">${esc(u.name)}${stale ? ` <span class="faint">${ago(loc.ts)}</span>` : ''}</div>`;
     chips.push(`<button class="friend-chip ${stale ? 'stale' : ''}" data-friend="${u.id}">${avatar(u)}<span>${esc(u.name)}</span><span class="age">${ago(loc.ts)}</span></button>`);
   }
   for (const [id, fm] of friendMarkers) if (!seen.has(id)) { fm.marker.remove(); friendMarkers.delete(id); }
@@ -636,7 +636,7 @@ function focusFriend(id) {
   const u = userById(id), loc = state.locations[id];
   if (!u) return;
   if (!loc) return toast(`${u.name} isn’t sharing their location right now.`);
-  accCircle = { userId: u.id, lng: loc.lng, lat: loc.lat, acc: loc.acc || 0, color: u.color };
+  accCircle = { userId: u.id, lng: loc.lng, lat: loc.lat, acc: loc.acc || 0, color: cssColor(u.color, '#1A73E8') };
   drawAccuracy();
   const zoom = loc.acc > 500 ? 14 : loc.acc > 100 ? 15.5 : 17;
   // Keep them in view above an open card (the friend sheet)

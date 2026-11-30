@@ -2,7 +2,7 @@
 // Text, photos, GIFs (KLIPY search, or a GIF from your phone), replies, @mentions and emoji reactions.
 // Messages typed offline wait in the outbox and go when you reconnect.
 import { state, on, op, emit, wsSend, chatBox, chatMerge, userById, groupById } from './store.js';
-import { $, esc, icon, avatar, toast, openSheet, confirmSheet, uid, debounce } from './ui.js';
+import { $, esc, icon, avatar, cssColor, toast, openSheet, confirmSheet, uid, debounce } from './ui.js';
 import { emojiHtml, withEmojis, openEmojiPicker, isCustom } from './emoji.js';
 import { reactionSet } from './reactions.js';
 import { meButton, currentTab } from './main.js';
@@ -87,7 +87,7 @@ function bigEmoji(text) {
 function quoteHtml(m) {
   if (!m.replyTo) return '';
   const q = chatBox(m.chat).list.find((x) => x.id === m.replyTo) || quoted.get(m.replyTo);
-  return `<button class="msg-quote" data-jump="${m.replyTo}" style="--q:${q ? esc(userById(q.by)?.color || 'var(--ink-3)') : 'var(--ink-3)'}">
+  return `<button class="msg-quote" data-jump="${m.replyTo}" style="--q:${q ? cssColor(userById(q.by)?.color) : 'var(--ink-3)'}">
     <b>${q ? esc(nameOf(q.by)) : 'Earlier message'}</b><span>${q ? (q.kind === 'photo' && q.media ? `<img src="${esc(q.media.thumb)}" alt="">` : '') + withEmojis(preview(q).slice(0, 140)) : 'Not loaded'}</span></button>`;
 }
 const quoted = new Map(); // reply targets older than what's loaded
@@ -125,7 +125,7 @@ function msgHtml(m, { first, last }) {
     : `<div class="bubble k-${m.kind}${big ? ' big' : ''}${m.media && !m.text ? ' bare' : ''}${(m.mentions || []).includes(meId()) ? ' at-me' : ''}">
         ${quoteHtml(m)}${mediaHtml(m)}${m.text && m.kind !== 'gif' ? `<div class="msg-text">${big ? withEmojis(m.text) : richText(m)}</div>` : ''}${status}</div>`;
   return `<div class="msg${mine ? ' mine' : ''}${first ? ' first' : ''}${last ? ' last' : ''}${m.pending ? ' pending' : ''}" data-id="${m.id || ''}" data-cid="${esc(m.clientId || '')}">
-    ${!mine && first ? `<div class="msg-name" style="--c:${esc(u?.color || 'var(--ink-2)')}">${esc(nameOf(m.by))}</div>` : ''}
+    ${!mine && first ? `<div class="msg-name" style="--c:${cssColor(u?.color, 'var(--ink-2)')}">${esc(nameOf(m.by))}</div>` : ''}
     <div class="msg-row">
       ${mine ? '' : last ? `<span class="msg-av">${avatar(u)}</span>` : '<span class="msg-av"></span>'}
       <div class="msg-col">${body}${del ? '' : reactionsHtml(m)}</div>

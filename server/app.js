@@ -16,6 +16,7 @@ import { imageSize } from './images.js';
 import { createPusher } from './push.js';
 import { createChat, isKlipyMedia } from './chat.js';
 import { APK_MAX, appInfo, assetLinks } from './apk.js';
+import { COLORS, isColor } from './colors.js';
 
 export function createApp({ db, blobs, root, dataDir = '', env = process.env, getHealth = () => ({}) }) {
   const TRUST_PROXY = /^(1|true|yes)$/i.test(env.TRUST_PROXY || '');
@@ -101,7 +102,6 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
 
   const STATUSES = new Set(['suggested', 'maybe', 'confirmed', 'visited', 'skipped', 'vetoed']);
   const VOTES = new Set(['up', 'down', 'veto']);
-  const COLORS = ['#E60012', '#F39700', '#00A672', '#009BBF', '#8F76D6', '#C1A470', '#00AC9B', '#E85298', '#0079C2', '#9CAEB7'];
 
   // ---------- clearing all expenses (admins and the developer console) ----------
   // Expenses are soft-deleted with a batch id, so the most recent clear can be undone exactly,
@@ -639,7 +639,7 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
         if (String(b.password || '').length < 6) return send(res, 400, { error: 'Use a password with at least 6 characters.' });
         setSetting('trip', { ...DEFAULT_TRIP, name: String(b.tripName || 'Japan trip').slice(0, 60), start: b.start || null, end: b.end || null, joinCode: newCode() });
         const r = db.prepare('INSERT INTO users(name, color, pass_hash, is_admin, created_at, owntracks_token) VALUES(?, ?, ?, 1, ?, ?)')
-          .run(name, b.color || COLORS[0], hashPassword(b.password), now(), newToken().slice(0, 20));
+          .run(name, isColor(b.color) ? b.color : COLORS[0], hashPassword(b.password), now(), newToken().slice(0, 20));
         const s = auth.create(req, Number(r.lastInsertRowid));
         addCookie(res, s.setCookie);
         return send(res, 200, { ok: true });
@@ -660,7 +660,8 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
         if (taken?.removed_at) return send(res, 409, { error: `${name} is the name of someone who left the trip. If that's you, ask a trip admin to bring your account back, so your expenses stay with you. Otherwise pick another name.` });
         if (taken) return send(res, 409, { error: `Someone is already called ${name}. Pick another name, or sign in instead. Forgot your password? Use “Forgot password?” on the sign-in screen.` });
         const used = new Set(db.prepare('SELECT color FROM users').all().map((u) => u.color));
-        const color = b.color || COLORS.find((c) => !used.has(c)) || COLORS[userCount() % COLORS.length];
+        // Only #rrggbb: anything else would go into everyone's style attributes as CSS (TA-41)
+        const color = isColor(b.color) ? b.color : COLORS.find((c) => !used.has(c)) || COLORS[userCount() % COLORS.length];
         const r = db.prepare('INSERT INTO users(name, color, pass_hash, created_at, owntracks_token) VALUES(?, ?, ?, ?, ?)')
           .run(name, color, hashPassword(b.password), now(), newToken().slice(0, 20));
         const id = Number(r.lastInsertRowid);
@@ -1689,7 +1690,7 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
         if (!/^[\w-]{6,64}$/.test(String(g.id || ''))) fail('Bad subgroup id');
         const name = str(g.name, 40);
         if (!name) fail('Give the subgroup a name.');
-        const color = /^#[0-9a-f]{6}$/i.test(g.color || '') ? g.color : COLORS[3];
+        const color = isColor(g.color) ? g.color : COLORS[3];
         const start = g.startDay || null, end = g.endDay || g.startDay || null;
         if (!isDay(start) || !isDay(end)) fail('Dates must look like 2026-03-14');
         if (start && end && end < start) fail('The last day has to be on or after the first day.');
@@ -1809,7 +1810,7 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
 
       // ---- people ----
       case 'user.update': {
-        if (d.color && /^#[0-9a-f]{6}$/i.test(d.color)) db.prepare('UPDATE users SET color = ? WHERE id = ?').run(d.color, user.id);
+        if (isColor(d.color)) db.prepare('UPDATE users SET color = ? WHERE id = ?').run(d.color, user.id);
         if (d.name) {
           const name = validName(d.name);
           if (!name) fail('Enter a name up to 24 characters.');

@@ -1,7 +1,7 @@
 // Developer console: read-only, live view of server state for debugging.
 // TA-7: each tab builds its controls once ("mount") and live data only redraws the parts that changed
 // ("update"), so typing, dropdowns, scrolling and taps aren't interrupted while events stream in.
-import { esc } from './ui.js';
+import { esc, cssColor } from './ui.js';
 import { affectsTab, patchHtml, patchList, rowItems, keepScroll, createThrottle, optionsHtml, keepPageStill, holdHeight, releaseHeight, seenAgo } from './devview.js';
 
 const $ = (s) => document.querySelector(s);
@@ -318,7 +318,7 @@ function updateAccounts() {
   if (!$('#acct-body') || !people.length) return;
   patchHtml($('#acct-hint'), `Former members can’t sign in, but their expenses still count. A reset link lets someone set a new password once, within 24 hours, and signs them out everywhere else.${resetLinksOn ? '' : ' Reset links are off: set DEV_RESET_LINKS=on in .env and restart to make one, then turn it off again.'}`);
   patchRows($('#acct-body'), people, (p) => `<tr>
-      <td><span class="badge" style="background:${esc(p.color)};color:#fff">${esc(p.name)}</span> <span class="hint">#${p.id}</span></td>
+      <td><span class="badge" style="background:${cssColor(p.color, '#888')};color:#fff">${esc(p.name)}</span> <span class="hint">#${p.id}</span></td>
       <td>${p.removedAt ? `<span class="badge">former member</span><div class="hint">since ${fmtDateTime(p.removedAt)}</div>` : p.admin ? '<span class="badge good">admin</span>' : 'member'}${!p.hasPassword ? '<div class="hint">no password yet</div>' : ''}</td>
       <td>${!p.ready ? '–' : p.ready.ready ? '<span class="badge good">ready</span>' : `<span class="badge warn">not ready</span><div class="hint">${esc(p.ready.missing.join(', '))}</div>`}</td>
       <td>${({ saved: '<span class="badge good">saved</span>', pending: '<span class="badge warn">made, not saved yet</span>', unconfirmed: '<span class="badge">made (before 1.6), not confirmed</span>' })[p.recoveryStatus] || (p.recoverySet ? '<span class="badge good">set up</span>' : '<span class="badge warn">not set up</span>')}</td>
@@ -384,7 +384,7 @@ const locationsView = {
     patchHtml($('#loc-people'), `<table><thead><tr>
       <th>Person</th><th>Sharing</th><th>Last update</th><th>Source</th><th>Position</th><th class="num">±m</th><th class="num">Battery</th><th>OwnTracks</th><th>Groups</th></tr></thead><tbody>
       ${people.map((p) => `<tr>
-        <td><span class="badge" style="background:${esc(p.color)};color:#fff">${esc(p.name)}</span>${p.online ? ' <span class="badge good">app open</span>' : ''}</td>
+        <td><span class="badge" style="background:${cssColor(p.color, '#888')};color:#fff">${esc(p.name)}</span>${p.online ? ' <span class="badge good">app open</span>' : ''}</td>
         <td>${p.sharing ? '<span class="badge good">on</span>' : '<span class="badge">off</span>'}</td>
         <td>${p.location ? `${ago(p.location.ts)}<div class="hint">${fmtDateTime(p.location.ts)}</div>` : '–'}</td>
         <td>${esc(p.location?.source || '–')}</td><td>${p.location ? coord(p.location.lat, p.location.lng) : '–'}</td>
@@ -428,9 +428,9 @@ function drawMap() {
   }
   const trails = {};
   for (const e of ev.loc) (trails[e.userId] ||= []).push([e.lng, e.lat]);
-  const colors = Object.fromEntries(people.map((p) => [p.id, p.color]));
+  const colors = Object.fromEntries(people.map((p) => [p.id, cssColor(p.color, '#888')]));
   const lines = { type: 'FeatureCollection', features: Object.entries(trails).filter(([, c]) => c.length > 1).map(([id, c]) => ({ type: 'Feature', properties: { color: colors[id] || '#888' }, geometry: { type: 'LineString', coordinates: c.slice(-200) } })) };
-  const circles = { type: 'FeatureCollection', features: people.filter((p) => p.location?.acc).map((p) => ({ type: 'Feature', properties: { color: p.color }, geometry: { type: 'Polygon', coordinates: [circle(p.location.lng, p.location.lat, p.location.acc)] } })) };
+  const circles = { type: 'FeatureCollection', features: people.filter((p) => p.location?.acc).map((p) => ({ type: 'Feature', properties: { color: cssColor(p.color, '#888') }, geometry: { type: 'Polygon', coordinates: [circle(p.location.lng, p.location.lat, p.location.acc)] } })) };
   for (const [id, data, layer] of [['trails', lines, { type: 'line', paint: { 'line-color': ['get', 'color'], 'line-width': 3, 'line-opacity': .7 } }],
     ['acc', circles, { type: 'fill', paint: { 'fill-color': ['get', 'color'], 'fill-opacity': .15 } }]]) {
     if (map.getSource(id)) map.getSource(id).setData(data);
@@ -447,7 +447,7 @@ function drawMap() {
       devMarkers.set(p.id, m);
     }
     const el = m.getElement();
-    el.style.background = p.color;
+    el.style.background = cssColor(p.color, '#888');
     el.textContent = p.name.slice(0, 2).toUpperCase();
     el.title = `${p.name}: ${ago(p.location.ts)} via ${p.location.source}`;
     el.style.opacity = Date.now() - p.location.ts > 15 * 60e3 ? .55 : 1;

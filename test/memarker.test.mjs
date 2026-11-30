@@ -37,7 +37,9 @@ test('names and photo addresses are escaped', () => {
   const html = meMarkerHtml({ name: '<b>x', color: '"red', avatar: '/a"onload="alert(1)' });
   assert.doesNotMatch(html, /<b>|onload="alert/);
   assert.match(html, /&lt;B|&lt;b/i);
-  assert.match(html, /&quot;red/);
+  // A colour that isn't #rrggbb isn't drawn at all (TA-41): the bubble falls back to blue
+  assert.doesNotMatch(html, /red/);
+  assert.match(html, /style="background:#1A73E8"/);
 });
 
 test('the marker is rebuilt only when your name, colour or photo changes', () => {

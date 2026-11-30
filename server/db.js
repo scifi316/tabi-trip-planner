@@ -2,6 +2,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
+import { isColor, paletteColor } from './colors.js';
 
 export const DB_FILE = 'tabi.db';
 
@@ -358,7 +359,21 @@ export function openDb(dataDir) {
   add('users', 'recovery_pending', 'TEXT');
   add('users', 'recovery_ack_at', 'INTEGER');
   restoreFormerMembers(db);
+  fixColors(db);
   return db;
+}
+
+// Before 1.8.15, signing up saved whatever "colour" was sent. Colours go into style attributes on every
+// phone, so one that isn't #rrggbb could cover the app for everyone, even after its owner was removed
+// (TA-41). Give anyone (and any subgroup) with such a colour a palette one. Safe to run every start.
+function fixColors(db) {
+  for (const [table, fallback] of [['users', (r) => paletteColor(r.id)], ['subgroups', () => paletteColor(3)]]) {
+    for (const r of db.prepare(`SELECT id, color FROM ${table}`).all()) {
+      if (isColor(r.color)) continue;
+      db.prepare(`UPDATE ${table} SET color = ? WHERE id = ?`).run(fallback(r), r.id);
+      console.log(`[db] ${table} ${r.id} had a colour that isn't #rrggbb; gave it a palette colour`);
+    }
+  }
 }
 
 // Before 1.5, removing someone deleted their account row, but their expenses, shares and places stayed.
