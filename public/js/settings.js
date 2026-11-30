@@ -28,7 +28,7 @@ function maybeRender() {
   if (a && root().contains(a) && a.matches('input:not([type=checkbox]), textarea')) return; // don't interrupt typing
   render();
 }
-['users', 'trip', 'conn', 'outbox', 'activity', 'locations', 'notif-prefs', 'owntracks', 'expense-reset', 'me-recovery', 'emojis', 'photos', 'stays', 'app', 'me-ready', 'ready', 'device-ready'].forEach((e) => on(e, maybeRender));
+['users', 'trip', 'conn', 'outbox', 'activity', 'locations', 'notif-prefs', 'owntracks', 'expense-reset', 'me-recovery', 'emojis', 'photos', 'stays', 'legs', 'app', 'me-ready', 'ready', 'device-ready'].forEach((e) => on(e, maybeRender));
 // Keep "3 min ago" honest while Settings is open
 setInterval(() => { if (!document.hidden) maybeRender(); }, 60e3);
 
