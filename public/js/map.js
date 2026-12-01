@@ -1,6 +1,6 @@
 // Map screen: MapLibre map, place + friend markers, search, controls, and the day "line strip".
 import * as maplibregl from '/vendor/maplibre-gl/maplibre-gl.mjs';
-import { state, on, emit, api, userById, groupById, groupsOn, myGroupOn, dayStops, defaultDay, tripDays, effectiveStatus, today } from './store.js';
+import { state, on, emit, api, userById, groupById, groupsOn, myGroupOn, dayStops, defaultDay, tripDays, effectiveStatus, today, validLoc } from './store.js';
 import { openGroups, groupWhere } from './groups.js';
 import { openFriends, openFriend } from './friends.js';
 import { emojiHtml } from './emoji.js';
@@ -581,6 +581,7 @@ function renderFriends() {
   for (const [uid, loc] of Object.entries(state.locations)) {
     const u = userById(uid);
     if (!u || u.id === state.me?.id) continue;
+    if (!validLoc(loc)) continue; // one position off the globe can't stop the others drawing (TA-43)
     seen.add(u.id);
     const stale = Date.now() - loc.ts > 15 * 60e3;
     let fm = friendMarkers.get(u.id);

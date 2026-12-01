@@ -332,7 +332,8 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
 
   function listLocations() {
     const out = {};
-    for (const r of db.prepare('SELECT l.* FROM locations l JOIN users u ON u.id = l.user_id WHERE u.share_location = 1').all()) {
+    // Only positions on the globe: a bad one stored before 1.8.18 must not reach anyone's map (TA-43)
+    for (const r of db.prepare('SELECT l.* FROM locations l JOIN users u ON u.id = l.user_id WHERE u.share_location = 1 AND l.lat BETWEEN -90 AND 90 AND l.lng BETWEEN -180 AND 180').all()) {
       out[r.user_id] = { lat: r.lat, lng: r.lng, acc: r.acc, heading: r.heading, speed: r.speed, batt: r.batt, ts: r.ts, source: r.source };
     }
     return out;
@@ -775,7 +776,8 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
           return send(res, 401, { error: 'Bad OwnTracks credentials' }, { 'WWW-Authenticate': 'Basic realm="tabi"' });
         }
         const b = await readBody(req);
-        const result = b._type !== 'location' ? `ignored-${b._type || 'unknown'}` : !u.share_location ? 'ignored-sharing-off' : 'stored';
+        const result = b._type !== 'location' ? `ignored-${b._type || 'unknown'}` : !u.share_location ? 'ignored-sharing-off'
+          : !onEarth(b.lat == null ? NaN : +b.lat, b.lon == null ? NaN : +b.lon) ? 'ignored-bad-location' : 'stored';
         devPush('owntracks', {
           user: u.name, userId: u.id, result, type: b._type, lat: b.lat, lon: b.lon, acc: b.acc, batt: b.batt, vel: b.vel, conn: b.conn,
           trigger: b.t, tst: b.tst ? b.tst * 1000 : null, device: String(req.headers['x-limit-d'] || b.tid || ''), ip: clientIp(req), ua: String(req.headers['user-agent'] || '').slice(0, 80),
@@ -931,6 +933,19 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
 
       if (p === '/api/resolve' && req.method === 'POST') {
         const b = await readBody(req);
+        // Line by line (file import, TA-45): exactly one result per line, in order, each line looked up as the
+        // link it contains or else as an address or name. Mixing links and addresses can't shift results.
+        if (Array.isArray(b.lines)) {
+          const results = [];
+          for (const raw of b.lines.slice(0, 50)) {
+            const line = String(raw ?? '').trim().slice(0, 2000);
+            const link = extractUrls(line)[0];
+            if (!line) { results.push({ input: line, ok: false }); continue; }
+            if (link && myMapsId(link)) { results.push({ input: line, url: link, myMaps: myMapsId(link), ok: false }); continue; }
+            results.push({ input: line, ...(await resolveLink(link || line, cache)) });
+          }
+          return send(res, 200, { results });
+        }
         const text = String(b.text || '');
         const urls = extractUrls(text);
         const items = urls.length ? urls : text.split(/\n+/).map((s) => s.trim()).filter(Boolean).slice(0, 50);
@@ -1472,9 +1487,15 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
     if (next) { db.prepare('UPDATE places SET status = ?, updated_at = ? WHERE id = ?').run(next, now(), placeId); return next; }
   }
 
+  // A position on the globe. One that isn't (a GPS glitch, a misconfigured OwnTracks, or on purpose) would
+  // break every phone's map, so it's refused (TA-43).
+  const onEarth = (lat, lng) => Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
   function updateLocation(user, l, source) {
-    const lat = +l.lat, lng = +l.lng;
-    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+    const lat = l.lat == null || l.lat === '' ? NaN : +l.lat, lng = l.lng == null || l.lng === '' ? NaN : +l.lng;
+    if (!onEarth(lat, lng)) {
+      devPush('loc', { userId: user.id, user: user.name, source, rejected: true, lat: l.lat, lng: l.lng, at: now() });
+      return false;
+    }
     const n = (v) => (v == null || v === '' || !Number.isFinite(+v) ? null : +v);
     const loc = { lat, lng, acc: n(l.acc), heading: n(l.heading), speed: n(l.speed), batt: n(l.batt) == null ? null : Math.round(n(l.batt)), ts: Math.min(+l.ts || now(), now()), source };
     db.prepare(`INSERT INTO locations(user_id, lat, lng, acc, heading, speed, batt, ts, source) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -1482,6 +1503,7 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
       batt=COALESCE(excluded.batt, locations.batt), ts=excluded.ts, source=excluded.source`).run(user.id, loc.lat, loc.lng, loc.acc, loc.heading, loc.speed, loc.batt, loc.ts, source);
     broadcast({ t: 'loc', userId: user.id, loc });
     devPush('loc', { userId: user.id, user: user.name, source, lat: loc.lat, lng: loc.lng, acc: loc.acc, batt: loc.batt, speed: loc.speed, at: loc.ts, lagMs: Date.now() - loc.ts });
+    return true;
   }
 
   // ---------- notification wording ----------

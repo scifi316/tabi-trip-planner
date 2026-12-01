@@ -2,6 +2,17 @@
   "about": "What's new in Tabi, newest first. Every release that changes package.json's version adds an entry here in the same pull request (test/changelog.test.mjs checks). Write changes for the people using the app, one short sentence each.",
   "releases": [
     {
+      "version": "1.8.18",
+      "date": "2026-11-30",
+      "tag": "Pre 1.9",
+      "tickets": ["TA-43", "TA-44", "TA-45"],
+      "changes": [
+        "A location off the map, from a GPS glitch or a misconfigured OwnTracks, is no longer saved, so it can't break everyone's map. Settings shows it as a bad location.",
+        "An expense split can't have a share below zero, so nobody's balance can be skewed.",
+        "Importing a file with both links and address-only rows puts every place where it belongs."
+      ]
+    },
+    {
       "version": "1.8.14",
       "date": "2026-11-29",
       "tag": "Pre 1.9",

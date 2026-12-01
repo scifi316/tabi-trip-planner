@@ -14,6 +14,10 @@ export function emit(evt, data) {
   listeners.get(evt)?.forEach((fn) => { try { fn(data); } catch (e) { console.error(e); } });
 }
 
+// A location on the globe. One that isn't must never reach the map, where it would stop every friend drawing (TA-43).
+export const validLoc = (l) => !!l && Number.isFinite(l.lat) && Number.isFinite(l.lng) && Math.abs(l.lat) <= 90 && Math.abs(l.lng) <= 180;
+const onlyValid = (locs) => Object.fromEntries(Object.entries(locs || {}).filter(([, l]) => validLoc(l)));
+
 export const state = {
   signedIn: localStorage.getItem(LS.signedIn) === '1' || !!localStorage.getItem(LS.legacyToken),
   me: null,
@@ -60,7 +64,7 @@ export function loadCached() {
     const c = JSON.parse(localStorage.getItem(LS.state) || 'null');
     if (!c || !c.me) return false;
     setUsers(c.users);
-    Object.assign(state, { me: c.me, trip: c.trip, subgroups: c.subgroups || [], locations: c.locations || {}, activity: c.activity || [], config: c.config || {},
+    Object.assign(state, { me: c.me, trip: c.trip, subgroups: c.subgroups || [], locations: onlyValid(c.locations), activity: c.activity || [], config: c.config || {},
       notifications: c.notifications || [], unread: c.unread || 0, reactions: c.reactions || [], customEmojis: c.customEmojis || [], photos: c.photos || { list: [], bytes: 0, limit: 0 }, stays: c.stays || [], legs: c.legs || [],
       chats: c.chats || [], chatMsgs: c.chatMsgs || {} });
     state.places = new Map((c.places || []).map((p) => [p.id, p]));
@@ -145,7 +149,7 @@ function setConn(c) { state.conn = c; emit('conn', c); }
 function handle(m) {
   switch (m.t) {
     case 'state':
-      state.me = m.me; state.trip = m.trip; setUsers(m.users); state.locations = m.locations;
+      state.me = m.me; state.trip = m.trip; setUsers(m.users); state.locations = onlyValid(m.locations);
       state.online = m.online; state.activity = m.activity; state.config = m.config || {};
       state.subgroups = m.subgroups || [];
       state.notifications = m.notifications || []; state.unread = m.unread || 0;
@@ -184,7 +188,7 @@ function handle(m) {
     case 'expense': state.expenses.set(m.expense.id, m.expense); emit('expenses'); persistSoon(); break;
     case 'expense.del': if (state.expenses.delete(m.id)) { emit('expenses'); persistSoon(); } break;
     case 'loc':
-      if (m.loc) state.locations[m.userId] = m.loc; else delete state.locations[m.userId];
+      if (validLoc(m.loc)) state.locations[m.userId] = m.loc; else delete state.locations[m.userId];
       emit('locations'); persistSoon(); break;
     case 'presence': state.online = m.online; emit('users'); break;
     case 'users': {

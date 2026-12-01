@@ -198,10 +198,10 @@ async function resolveMissing(items, progress) {
     const batch = items.slice(i, i + 8);
     const lines = batch.map((it) => it.url || it.address || it.name);
     try {
-      const { results } = await api('/api/resolve', { method: 'POST', body: { text: lines.join('\n') } });
-      const byInput = new Map(results.map((r) => [r.input, r]));
+      // One result per line, in the same order (TA-45): a row without a link can't get another row's location
+      const { results } = await api('/api/resolve', { method: 'POST', body: { lines } });
       batch.forEach((it, k) => {
-        const r = byInput.get(lines[k]) || results[k];
+        const r = results.length === lines.length ? results[k] : null;
         if (r?.ok) Object.assign(it, { lat: r.lat, lng: r.lng, address: it.address || r.address, approximate: r.approximate });
         if (r?.name && (!it.name || it.name === 'Untitled place')) it.name = r.name;
       });
