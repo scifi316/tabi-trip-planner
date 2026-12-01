@@ -290,6 +290,33 @@ export function openDb(dataDir) {
     );
     CREATE INDEX IF NOT EXISTS chat_messages_chat ON chat_messages(chat, id);
     CREATE INDEX IF NOT EXISTS chat_messages_client ON chat_messages(user_id, client_id);
+    -- Meet-up pins (TA-38): where and when to regroup. group_id set: only that subgroup's members.
+    CREATE TABLE IF NOT EXISTS meetups (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      lat REAL NOT NULL,
+      lng REAL NOT NULL,
+      at INTEGER NOT NULL,
+      group_id TEXT,
+      chat_msg INTEGER,
+      reminded_at INTEGER,
+      created_by INTEGER,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER,
+      cancelled_at INTEGER,
+      ended_at INTEGER,
+      end_reason TEXT
+    );
+    -- Each person's answer: coming (on my way), late (late_until), cant, here (auto: from their live location)
+    CREATE TABLE IF NOT EXISTS meetup_answers (
+      meetup_id TEXT NOT NULL,
+      user_id INTEGER NOT NULL,
+      state TEXT NOT NULL,
+      late_until INTEGER,
+      auto INTEGER NOT NULL DEFAULT 0,
+      updated_at INTEGER NOT NULL,
+      PRIMARY KEY (meetup_id, user_id)
+    );
     CREATE TABLE IF NOT EXISTS chat_reactions (
       message_id INTEGER NOT NULL,
       user_id INTEGER NOT NULL,
@@ -364,6 +391,7 @@ export function openDb(dataDir) {
   add('stays', 'checkin_from', 'TEXT');  // HH:MM; empty means the usual 15:00
   add('stays', 'checkout_by', 'TEXT');   // HH:MM; empty means the usual 10:00 (the leave-by card reads it)
   add('stays', 'access_notes', 'TEXT');  // door and Wi-Fi
+  add('chat_messages', 'meetup_id', 'TEXT'); // a meet-up's card in the chat (TA-38)
   restoreFormerMembers(db);
   return db;
 }

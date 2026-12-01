@@ -21,7 +21,7 @@ export function findDuplicate(item) {
 }
 
 // Confirm a single place (search result, dropped pin, resolved link)
-export function openAddOne(item, { defaultDay = '' } = {}) {
+export function openAddOne(item, { defaultDay = '', meet = false } = {}) {
   const dup = findDuplicate(item);
   const sheet = openSheet({
     title: item.name || 'Dropped pin',
@@ -35,7 +35,13 @@ export function openAddOne(item, { defaultDay = '' } = {}) {
         <label class="field"><span>Status</span><select class="input" data-status>${statusOptions()}</select></label>
       </div>
       <label class="field"><span>Notes</span><textarea class="input" data-notes rows="2" placeholder="Optional">${esc(item.notes || '')}</textarea></label>`,
-    foot: `<button class="btn" data-close>Cancel</button><button class="btn primary" data-add>${icon('plus')}Add to trip</button>`,
+    foot: `<button class="btn" data-close>Cancel</button>${meet ? `<button class="btn" data-meet>${icon('flag')}Meet here</button>` : ''}<button class="btn primary" data-add>${icon('plus')}Add to trip</button>`,
+  });
+  // A dropped pin can also be where the group meets up (TA-38)
+  sheet.el.querySelector('[data-meet]')?.addEventListener('click', () => {
+    const n = sheet.el.querySelector('[data-name]').value.trim();
+    sheet.close();
+    emit('meet-here', { name: n && n !== 'Dropped pin' ? n : '', lat: item.lat, lng: item.lng });
   });
   sheet.el.querySelector('[data-open-dup]')?.addEventListener('click', () => { sheet.close(); openPlace(dup.id); emit('focus-place', dup.id); });
   sheet.el.querySelector('[data-add]').onclick = () => {

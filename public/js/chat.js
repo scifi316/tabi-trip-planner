@@ -9,6 +9,7 @@ import { meButton, currentTab } from './main.js';
 import { wideScreen, markRead as markNotifsRead } from './notifications.js';
 import { decodeImage, shrinkImage } from './photos.js';
 import { photoZoom, openOnPinch } from './photozoom.js';
+import { meetupChatHtml, openFromChat } from './meetups.js';
 
 const PAGE = 40;
 const GROUP_GAP = 5 * 60e3;   // messages closer than this from the same person share one name/avatar
@@ -123,7 +124,7 @@ function msgHtml(m, { first, last }) {
     : m.pending ? `<span class="msg-time" aria-label="Sending">${icon('clock', 'small')}</span>` : `<time class="msg-time" datetime="${new Date(m.at).toISOString()}">${time(m.at)}</time>`;
   const body = del ? `<div class="bubble deleted">${icon('trash', 'small')}${mine ? 'You deleted this message' : 'Message deleted'}</div>`
     : `<div class="bubble k-${m.kind}${big ? ' big' : ''}${m.media && !m.text ? ' bare' : ''}${(m.mentions || []).includes(meId()) ? ' at-me' : ''}">
-        ${quoteHtml(m)}${mediaHtml(m)}${m.text && m.kind !== 'gif' ? `<div class="msg-text">${big ? withEmojis(m.text) : richText(m)}</div>` : ''}${status}</div>`;
+        ${quoteHtml(m)}${mediaHtml(m)}${m.kind === 'meetup' && m.meetup ? meetupChatHtml(m) : m.text && m.kind !== 'gif' ? `<div class="msg-text">${big ? withEmojis(m.text) : richText(m)}</div>` : ''}${status}</div>`;
   return `<div class="msg${mine ? ' mine' : ''}${first ? ' first' : ''}${last ? ' last' : ''}${m.pending ? ' pending' : ''}" data-id="${m.id || ''}" data-cid="${esc(m.clientId || '')}">
     ${!mine && first ? `<div class="msg-name" style="--c:${esc(u?.color || 'var(--ink-2)')}">${esc(nameOf(m.by))}</div>` : ''}
     <div class="msg-row">
@@ -431,6 +432,7 @@ on('chats', () => {
 on('users', () => { if (openId && root()?.firstElementChild) { renderHead(); renderMsgs(); } });
 on('subgroups', () => root()?.firstElementChild && renderList());
 on('emojis', () => openId && renderMsgs());
+on('meetups', () => openId && root()?.firstElementChild && renderMsgs()); // a meet-up card's countdown and status
 on('conn', () => root()?.firstElementChild && renderList());
 
 // ---------- tapping on messages ----------
@@ -446,6 +448,8 @@ function onMsgClick(e) {
   const rx = e.target.closest('[data-rx]');
   if (rx) return react(m, rx.dataset.rx, !(m.reactions?.[rx.dataset.rx] || []).includes(meId()));
   if (e.target.closest('[data-act]')) return openActions(el);
+  const mu = e.target.closest('[data-meetup]');
+  if (mu) return openFromChat(mu.dataset.meetup);
   if (e.target.closest('[data-photo], [data-gif]')) return openPhoto(m);
   if (e.target.closest('[data-retry]')) { delete m.failed; op('chat.send', { chat: m.chat, clientId: m.clientId, text: m.text, replyTo: m.replyTo, ...(m.kind === 'gif' ? { gif: { ...m.media, title: m.text } } : {}) }); return renderMsgs(); }
   const j = e.target.closest('[data-jump]');

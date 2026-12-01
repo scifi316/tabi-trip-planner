@@ -12,6 +12,7 @@
   --c-missed: #E60012;    /* Marunouchi */
   --c-skipped: #E60012;
   --c-vetoed: #9CAEB7;    /* Hibiya */
+  --c-meet: #B6007A;      /* Oedo: meet-up pins (TA-38) */
 
   --r-s: 8px;
   --r-m: 14px;
@@ -61,6 +62,7 @@
   --accent-ink: #14171C;
   --accent-soft: #2A3350;
   --danger: #FF6B6B;
+  --c-meet: #E86AB8;
   --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 6px 18px rgba(0, 0, 0, .35);
   --shadow-lift: 0 10px 40px rgba(0, 0, 0, .55);
   --scrim: rgba(0, 0, 0, .5);
@@ -1264,6 +1266,105 @@ button.emoji-cell:hover { background: var(--surface-3); }
   .leave-card { top: calc(var(--safe-t) + 54px); left: 8px; right: auto; width: var(--top-w); }
   .leave-card.small { width: auto; }
   .screen-map.has-leave .follow-chip { top: calc(var(--safe-t) + 54px); }
+}
+
+/* ---------- meet-up pins (TA-38) ----------
+   A meet-up wears the Oedo line's magenta, the colour no other part of the map uses: a flag pin that is
+   never clustered, and a banner at the top of Map that counts down. The banner sits above the leave-by
+   card; whatever is under them moves down by their heights. */
+.meet-card {
+  position: absolute; z-index: 5; top: calc(var(--safe-t) + 104px); left: 10px; right: 62px; max-width: 460px;
+  display: flex; flex-direction: column; gap: 8px; padding: 10px 10px 10px 12px; border-radius: var(--r-l);
+  background: var(--surface); color: var(--ink); box-shadow: var(--shadow); border-left: 5px solid var(--c-meet);
+}
+.meet-card[hidden] { display: none; }
+.screen-map.has-meet .leave-card { top: calc(var(--safe-t) + 112px + var(--meet-h, 150px)); }
+.screen-map.has-meet .follow-chip { top: calc(var(--safe-t) + 112px + var(--meet-h, 150px)); }
+.screen-map.has-meet.has-leave .follow-chip { top: calc(var(--safe-t) + 120px + var(--meet-h, 150px) + var(--leave-h, 70px)); }
+.meet-top { display: flex; align-items: center; gap: 10px; }
+.meet-ico, .meet-badge { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 12px; background: var(--c-meet); color: #fff; }
+.meet-badge { width: 44px; height: 44px; border-radius: 14px; }
+.meet-badge.small { width: 30px; height: 30px; border-radius: 10px; }
+.meet-ico .i, .meet-badge .i { width: 20px; height: 20px; stroke-width: 2.2; }
+.meet-badge.small .i { width: 16px; height: 16px; }
+.meet-card[data-when="now"] .meet-ico { animation: meet-now 1.6s var(--ease) infinite; }
+@keyframes meet-now { 50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--c-meet) 22%, transparent); } }
+@media (prefers-reduced-motion: reduce) { .meet-card[data-when="now"] .meet-ico { animation: none; } }
+.meet-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; border: 0; padding: 0; background: none; color: inherit; text-align: left; cursor: pointer; }
+.meet-title { font-size: 16px; font-weight: 700; line-height: 1.25; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.meet-main { font-size: 13.5px; line-height: 1.3; color: var(--ink-2); }
+.meet-card[data-when="soon"] .meet-main, .meet-card[data-when="now"] .meet-main { color: var(--c-meet); font-weight: 700; }
+.meet-side { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.meet-side .btn .i { width: 16px; height: 16px; }
+.meet-people { display: flex; align-items: center; gap: 10px; min-width: 0; border: 0; padding: 0 0 0 2px; background: none; color: inherit; text-align: left; cursor: pointer; }
+.meet-avs { display: flex; flex: none; }
+.meet-av { position: relative; display: inline-grid; flex: none; border-radius: 50%; box-shadow: 0 0 0 2px var(--surface); }
+.meet-avs .meet-av + .meet-av { margin-left: -3px; }
+.meet-av .avatar { width: 28px; height: 28px; font-size: 10px; letter-spacing: -.02em; }
+.meet-av::after { content: ""; position: absolute; right: -2px; bottom: -2px; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--surface); background: var(--surface-3); }
+.meet-av.st-coming::after { background: var(--c-suggested); }
+.meet-av.st-late::after { background: var(--c-maybe); }
+.meet-av.st-here::after { background: var(--c-confirmed); }
+.meet-av.st-cant { opacity: .45; }
+.meet-av.st-cant::after { background: var(--c-vetoed); }
+.meet-more { align-self: center; margin-left: 4px; font-size: 12px; font-weight: 700; color: var(--ink-2); }
+.meet-tally { min-width: 0; font-size: 13px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.meet-row { display: flex; align-items: center; gap: 8px; }
+.meet-row .seg { flex: 1; }
+.meet-row .seg button { min-height: 32px; padding: 4px 6px; font-size: 13px; }
+.meet-row .seg button[aria-pressed="true"] { color: var(--c-meet); }
+.meet-late { display: flex; flex: 1; gap: 6px; align-items: center; }
+.meet-late .btn.small { flex: 1; min-width: 0; padding: 0 6px; }
+.meet-you-here { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 700; color: var(--c-confirmed); }
+.meet-next { align-self: flex-start; padding: 0; font-size: 13px; color: var(--ink-2); }
+.meet-card.small { right: auto; padding: 0; border-left: 0; border-radius: 999px; }
+.meet-pill { display: flex; align-items: center; gap: 6px; height: 36px; padding: 0 10px 0 12px; border: 0; border-radius: 999px; background: none; color: var(--ink); font-size: 13.5px; font-weight: 700; white-space: nowrap; }
+.meet-pill .i { color: var(--c-meet); }
+
+.meet-marker { display: flex; flex-direction: column; align-items: center; z-index: 4; padding: 0; border: 0; background: none; cursor: pointer; }
+.meet-pin { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50% 50% 50% 6px; rotate: -45deg; background: var(--c-meet); border: 2.5px solid #fff; box-shadow: 0 2px 10px rgba(0, 0, 0, .35); color: #fff; }
+.meet-pin .i { rotate: 45deg; width: 20px; height: 20px; stroke-width: 2.3; }
+.meet-marker .label { margin-top: 5px; max-width: 170px; padding: 2px 8px; border-radius: 8px; background: rgba(255, 255, 255, .94); color: #1b1f24; font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-shadow: 0 1px 3px rgba(0, 0, 0, .2); }
+.meet-marker .label b { color: #B6007A; }
+
+.meet-head { display: flex; gap: 12px; align-items: center; min-width: 0; }
+.meet-head h2 { overflow-wrap: anywhere; }
+.meet-who { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 6px; }
+.meet-h3 { margin: 16px 0 8px; font-size: 15px; }
+.meet-sheet .seg.meet-answer button[aria-pressed="true"] { color: var(--c-meet); }
+.meet-late-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+.meet-late-time { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; color: var(--ink-2); }
+.meet-late-time .input { width: auto; height: 34px; padding: 0 8px; }
+.meet-sheet [data-here] { margin-top: 10px; }
+.meet-here-note { display: flex; align-items: center; gap: 6px; margin: 10px 0 0; font-weight: 700; color: var(--c-confirmed); }
+.meet-list { margin: 0; border: 1px solid var(--line); }
+.meet-person { gap: 10px; }
+.meet-person .meet-av .avatar { width: 32px; height: 32px; font-size: 12px; }
+.meet-person .label { display: block; font-weight: 600; }
+.meet-person.st-late .help { color: var(--c-maybe); }
+.meet-person.st-here .help { color: var(--c-confirmed); }
+.meet-edit .links { margin-bottom: 6px; }
+.meet-when { display: flex; flex-direction: column; gap: 10px; }
+.field .meet-quick { margin-top: 2px; }
+.meet-time[hidden] { display: none; }
+
+.bubble.k-meetup { padding: 4px; }
+.meet-msg { display: flex; align-items: center; gap: 10px; width: min(260px, 70vw); padding: 8px 10px 8px 8px; border: 0; border-radius: 14px; background: var(--surface); color: var(--ink); text-align: left; cursor: pointer; }
+.msg.mine .meet-msg { background: color-mix(in srgb, var(--surface) 88%, var(--c-meet)); }
+.meet-msg .grow { display: flex; flex-direction: column; min-width: 0; }
+.meet-msg b { font-size: 14.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.meet-msg .num { font-size: 13px; color: var(--ink-2); }
+.meet-msg-status { font-size: 12px; font-weight: 700; color: var(--c-meet); }
+.meet-msg.over { cursor: default; }
+.meet-msg.over .meet-badge { background: var(--surface-3); color: var(--ink-3); }
+.meet-msg.over .meet-msg-status { color: var(--ink-3); }
+
+@media (orientation: landscape) and (max-height: 520px) {
+  .meet-card { top: calc(var(--safe-t) + 54px); left: 8px; right: auto; width: var(--top-w); }
+  .meet-card.small { width: auto; }
+  /* side by side: stacked, the two would cover a short screen */
+  .screen-map.has-meet .leave-card { top: calc(var(--safe-t) + 54px); left: calc(16px + var(--top-w)); }
+  .screen-map.has-meet .follow-chip { top: calc(var(--safe-t) + 54px); }
 }
 
 /* ---------- chat ----------

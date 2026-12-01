@@ -37,6 +37,7 @@ export const state = {
   photos: { list: [], bytes: 0, limit: 0 }, // picture a day
   stays: [], // where the group sleeps
   legs: [], // flights, trains, buses and ferries between stays (TA-37)
+  meetups: [], // meet-up pins I'm in (TA-38)
   chats: [], // [{ id, name, members, readId, unread, last }]
   chatMsgs: {}, // chat id -> { list: [messages, oldest first], more }
   chatViewing: null, // the chat open on screen (set by chat.js)
@@ -51,7 +52,7 @@ function persist() {
     localStorage.setItem(LS.state, JSON.stringify({
       me: state.me, trip: state.trip, users: [...state.users, ...(state.formerUsers || [])], places: [...state.places.values()], subgroups: state.subgroups,
       expenses: [...state.expenses.values()], locations: state.locations, activity: state.activity.slice(0, 30), config: state.config,
-      notifications: state.notifications.slice(0, 60), unread: state.unread, reactions: state.reactions.slice(0, 60), customEmojis: state.customEmojis, photos: state.photos, stays: state.stays, legs: state.legs,
+      notifications: state.notifications.slice(0, 60), unread: state.unread, reactions: state.reactions.slice(0, 60), customEmojis: state.customEmojis, photos: state.photos, stays: state.stays, legs: state.legs, meetups: state.meetups,
       chats: state.chats, chatMsgs: Object.fromEntries(Object.entries(state.chatMsgs).map(([k, b]) => [k, { list: b.list.filter((x) => x.id).slice(-40), more: true }])),
     }));
   } catch { /* quota: ignore */ }
@@ -65,7 +66,7 @@ export function loadCached() {
     if (!c || !c.me) return false;
     setUsers(c.users);
     Object.assign(state, { me: c.me, trip: c.trip, subgroups: c.subgroups || [], locations: onlyValid(c.locations), activity: c.activity || [], config: c.config || {},
-      notifications: c.notifications || [], unread: c.unread || 0, reactions: c.reactions || [], customEmojis: c.customEmojis || [], photos: c.photos || { list: [], bytes: 0, limit: 0 }, stays: c.stays || [], legs: c.legs || [],
+      notifications: c.notifications || [], unread: c.unread || 0, reactions: c.reactions || [], customEmojis: c.customEmojis || [], photos: c.photos || { list: [], bytes: 0, limit: 0 }, stays: c.stays || [], legs: c.legs || [], meetups: (c.meetups || []).filter((x) => x.at > Date.now() - 3600e3),
       chats: c.chats || [], chatMsgs: c.chatMsgs || {} });
     state.places = new Map((c.places || []).map((p) => [p.id, p]));
     state.expenses = new Map((c.expenses || []).map((e) => [e.id, e]));
@@ -158,6 +159,7 @@ function handle(m) {
       state.photos = m.photos || { list: [], bytes: 0, limit: 0 };
       state.stays = m.stays || [];
       state.legs = m.legs || [];
+      state.meetups = m.meetups || [];
       state.chats = m.chats || [];
       state.expenseReset = m.expenseReset || null;
       state.ready = m.ready || null; // admins: everyone's Ready for Japan check
@@ -167,7 +169,7 @@ function handle(m) {
       setConn('online');
       flushOutbox();
       persistSoon();
-      ['state', 'places', 'users', 'locations', 'subgroups', 'expenses', 'notifs', 'photos', 'stays', 'legs', 'chats', 'chat'].forEach((e) => emit(e));
+      ['state', 'places', 'users', 'locations', 'subgroups', 'expenses', 'notifs', 'photos', 'stays', 'legs', 'meetups', 'chats', 'chat'].forEach((e) => emit(e));
       break;
     case 'ack': {
       const idx = state.outbox.findIndex((o) => o.id === m.id);
@@ -220,6 +222,7 @@ function handle(m) {
     case 'chat.update': chatUpdated(m.m); break;
     case 'stays': state.stays = m.stays || []; emit('stays'); persistSoon(); break;
     case 'legs': state.legs = m.legs || []; emit('legs'); persistSoon(); break;
+    case 'meetups': state.meetups = m.list || []; emit('meetups'); persistSoon(); break;
     case 'photos': state.photos = { list: m.list || [], bytes: m.bytes || 0, limit: m.limit || 0 }; emit('photos'); persistSoon(); break;
     case 'emojis': state.customEmojis = m.list || []; emit('emojis'); persistSoon(); break;
     case 'notif.gone': {

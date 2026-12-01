@@ -16,6 +16,7 @@ export const KINDS = {
   help: { label: 'Sign-in help', help: 'Someone who forgot their password asks for a reset link. Admins only.', icon: 'lock', admin: true },
   chatMentions: { label: 'Chat: mentions and replies', help: 'Someone @mentions you, or replies to one of your messages.', icon: 'chat' },
   chatAll: { label: 'Chat: every message', help: 'Every new message in your chats, a few at a time. Off to start with.', icon: 'chat' },
+  meetups: { label: 'Meet-ups', help: 'A new meet-up you’re in, a change of place or time, 15 minutes before, and anyone running late.', icon: 'flag' },
   photos: { label: 'Picture a day', help: 'Someone adds a photo of the day, and an evening reminder if the day has none yet.', icon: 'camera' },
   reactions: { label: 'Waves and reactions', help: 'Someone sends you a 👋 or another emoji. Turning this off also stops them popping up on screen.', icon: 'smile' },
   // Always on: changes to your own password or recovery code. Not a switch.
@@ -156,6 +157,11 @@ export async function openTarget(n) {
   } else if (ref.type === 'chat' && ref.id) {
     emit('go', 'chat');
     (await import('./chat.js')).openChat(String(ref.id));
+  } else if (ref.type === 'meetup' && ref.id) {
+    const mu = await import('./meetups.js');
+    if (!mu.meetupById(String(ref.id))) { toast('That meet-up is over.'); return; }
+    emit('go', 'map');
+    setTimeout(() => { emit('focus-meetup', String(ref.id)); mu.openMeetup(String(ref.id)); }, 120);
   } else if (ref.type === 'reset') {
     emit('go', 'money');
   } else if (ref.type === 'adds' || ref.type === 'import') {

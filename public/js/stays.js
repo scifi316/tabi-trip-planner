@@ -71,6 +71,7 @@ export function openStay(id) {
       <div class="links" style="margin-top:-6px">
         ${st.phone ? `<a class="btn" href="${esc(telHref(st.phone))}">${icon('phone')}Call ${esc(st.phone)}</a>` : ''}
         ${st.address || st.addressJa ? `<button class="btn" data-copy>${icon('copy')}Copy address</button>` : ''}
+        <button class="btn" data-meet>${icon('flag')}Meet here</button>
         <button class="btn" data-edit>${icon('settings')}Edit</button>
       </div>
       ${(state.stays || []).length > 1 ? `<p class="help">The group has ${state.stays.length} stays. <button class="linklike" data-all-stays>See them all</button></p>` : ''}`;
@@ -78,6 +79,7 @@ export function openStay(id) {
     card.body.querySelector('[data-copy]')?.addEventListener('click', async () => { try { await navigator.clipboard.writeText(copyText); toast('Address copied'); } catch { toast(copyText); } });
     card.body.querySelector('[data-driver]').onclick = () => openDriverCard(st.id);
     card.body.querySelector('[data-edit]').onclick = () => openStayEditor(st.id);
+    card.body.querySelector('[data-meet]').onclick = () => { card.close(); emit('meet-here', { name: st.name, lat: st.lat, lng: st.lng }); }; // TA-38
     card.body.querySelector('[data-all-stays]')?.addEventListener('click', () => openStays());
   };
   render();

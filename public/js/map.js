@@ -15,6 +15,8 @@ import { openAddOne, openImport } from './add.js';
 import { myPosition, locateOnce, setFollowGps } from './location.js';
 import { planMotion } from './cluster-motion.js';
 import { initLeaveCard } from './legs.js';
+import { initMeetCard, openMeetup, meetupById } from './meetups.js';
+import { clock } from './leaveby.js';
 
 let map;
 let styleUrl = null;
@@ -108,6 +110,13 @@ export function initMap() {
   setupSearch();
   setupControls();
   initLeaveCard(); // on a travel day: when to leave for the next flight or train
+  initMeetCard();  // a meet-up I'm in: where, when, who's coming (TA-38)
+  on('meetups', renderMeetups);
+  on('trip', renderMeetups);
+  on('focus-meetup', (id) => {
+    const m = meetupById(id);
+    if (m) { stopFollow(); map.flyTo({ center: [m.lng, m.lat], zoom: Math.max(map.getZoom(), 16), padding: padding(), duration: 800 }); }
+  });
 
   on('places', () => { renderPlaces(); renderStrip(); });
   on('weather', () => renderStrip());
@@ -173,11 +182,11 @@ export function initMap() {
   let firstFit = true;
   on('state', () => {
     if (!stripDay) stripDay = defaultDay();
-    renderStrip(); renderPlaces(); renderFriends(); renderStays(); renderMe();
+    renderStrip(); renderPlaces(); renderFriends(); renderStays(); renderMe(); renderMeetups();
     if (firstFit) { firstFit = false; fitAll({ animate: false }); }
   });
   stripDay = defaultDay();
-  renderStrip(); renderPlaces(); renderFriends(); renderStays();
+  renderStrip(); renderPlaces(); renderFriends(); renderStays(); renderMeetups();
   if (state.places.size) { firstFit = false; map.once('load', () => fitAll({ animate: false })); }
   setInterval(renderFriends, 30000);
   return map;
@@ -238,6 +247,31 @@ function renderStays() {
     m.el.innerHTML = `<div class="stay-pin">${icon('home')}</div><div class="label">${s === home ? '<b>Home</b> ' : ''}${esc(s.name)}</div>`;
   }
   for (const [id, m] of stayMarkers) if (!seen.has(id)) { m.marker.remove(); stayMarkers.delete(id); }
+}
+
+// ---------- meet-up pins (TA-38): their own markers, so they're never folded into a cluster ----------
+const meetMarkers = new Map();
+function renderMeetups() {
+  if (!map) return;
+  const tz = state.trip?.timezone || 'Asia/Tokyo';
+  const seen = new Set();
+  for (const m of state.meetups || []) {
+    if (m.at <= Date.now() - 3600e3) continue;
+    seen.add(m.id);
+    let mk = meetMarkers.get(m.id);
+    if (!mk) {
+      const el = document.createElement('button');
+      el.className = 'meet-marker';
+      el.addEventListener('click', (e) => { e.stopPropagation(); openMeetup(m.id); });
+      mk = { el, marker: new maplibregl.Marker({ element: el, anchor: 'bottom' }).setLngLat([m.lng, m.lat]).addTo(map) };
+      meetMarkers.set(m.id, mk);
+    }
+    mk.marker.setLngLat([m.lng, m.lat]);
+    const t = clock(m.at, tz);
+    mk.el.setAttribute('aria-label', `Meet-up: ${m.name} at ${t}`);
+    mk.el.innerHTML = `<span class="meet-pin">${icon('flag')}</span><span class="label"><b class="num">${esc(t)}</b> ${esc(m.name)}</span>`;
+  }
+  for (const [id, mk] of meetMarkers) if (!seen.has(id)) { mk.marker.remove(); meetMarkers.delete(id); }
 }
 
 // Pick a spot by moving the map under a cross (setting a stay on the map).
@@ -822,7 +856,7 @@ function setupLongPress() {
   const drop = async (lngLat) => {
     const item = { name: '', lat: lngLat.lat, lng: lngLat.lng };
     navigator.vibrate?.(15);
-    const sheet = openAddOne({ ...item, name: 'Dropped pin' });
+    const sheet = openAddOne({ ...item, name: 'Dropped pin' }, { meet: true });
     try {
       const { result } = await api(`/api/reverse?lat=${item.lat}&lng=${item.lng}`);
       if (result && !sheet.closed) {

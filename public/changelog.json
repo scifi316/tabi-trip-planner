@@ -2,6 +2,19 @@
   "about": "What's new in Tabi, newest first. Every release that changes package.json's version adds an entry here in the same pull request (test/changelog.test.mjs checks). Write changes for the people using the app, one short sentence each.",
   "releases": [
     {
+      "version": "1.8.21",
+      "date": "2026-12-01",
+      "tag": "Pre 1.9",
+      "tickets": ["TA-38"],
+      "changes": [
+        "Meet-ups: press and hold the map, or open a place, stay or friend, and choose Meet here. Pick a time and who it's for.",
+        "Everyone in it gets a pin, a banner with the countdown and distance, and a card in their chat.",
+        "Answer On my way, Running late (+5, +10, +15 or a time) or Can't make it. Everyone sees it at once, with Directions from the banner.",
+        "You're marked as here when your shared location reaches the spot. The pin clears when everyone's there, an hour after, or when cancelled.",
+        "Meet-ups have their own switch in Settings: a new one, a change, 15 minutes before, and anyone running late."
+      ]
+    },
+    {
       "version": "1.8.20",
       "date": "2026-12-01",
       "tag": "Pre 1.9",

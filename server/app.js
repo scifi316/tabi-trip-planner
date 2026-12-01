@@ -11,6 +11,7 @@ import { createAuth, parseCookies } from './auth.js';
 import { devPush, devRecent, devSubscribe, startedAt } from './devlog.js';
 import { cleanExpense, CURRENCIES } from './money.js';
 import { createNotifier, prefsOf, cleanPrefs, NOTIFY_KINDS } from './notify.js';
+import { createMeetups } from './meetups.js';
 import { readiness, summary as readySummary, cleanReport } from './ready.js';
 import { imageSize } from './images.js';
 import { createPusher } from './push.js';
@@ -366,6 +367,7 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
       subgroups: listSubgroups(),
       stays: listStays(),
       legs: listLegs(),
+      meetups: meetups.listFor(me.id),
       chats: chat.listFor(me.id),
       expenses: db.prepare('SELECT * FROM expenses WHERE deleted_at IS NULL').all().map(expenseRow).filter((e) => canSeeExpense(me, e)),
       locations: listLocations(),
@@ -1390,12 +1392,22 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
     sendToUsers: (ids, msg) => { const set = new Set(ids); const data = JSON.stringify(msg); for (const c of clients) if (set.has(c.user.id)) sendTo(c, data); },
     viewersOf: (ch) => new Set([...clients].filter((c) => c.visible !== false && c.chatOpen === ch).map((c) => c.user.id)),
     notifier: { notify: (...a) => notifier.notify(...a) }, isReaction: (e) => isReaction(e),
+    meetupCard: (id) => (id ? meetups.card(id) : null),
   });
   const notifier = createNotifier({ db, deliver: (userId, item, unread) => {
     let onScreen = false;
     for (const c of clients) if (c.user.id === userId) { sendTo(c, { t: 'notif', item, unread }); if (c.visible !== false) onScreen = true; }
     if (!onScreen) pushNotification(userId, item, unread);
   } });
+  // Meet-up pins (TA-38). Nobody is notified about a meet-up whose banner they have on screen.
+  const meetups = createMeetups({
+    db, now, tz: () => getTrip().timezone || 'Asia/Tokyo', activeUsers: () => activeUsers(), membersOf: (gid) => membersOf(gid),
+    groupName: (gid) => db.prepare('SELECT name FROM subgroups WHERE id = ?').get(gid)?.name || null,
+    sendToUsers: (ids, msg) => { const set = new Set(ids); const data = JSON.stringify(msg); for (const c of clients) if (set.has(c.user.id)) sendTo(c, data); },
+    viewersOf: (id) => new Set([...clients].filter((c) => c.visible !== false && c.meetView?.has(id)).map((c) => c.user.id)),
+    locations: () => listLocations(), chat, nameOf: (id) => nameOf(id), notifier: { notify: (...a) => notifier.notify(...a) },
+    log: (op, data) => devPush('op', { user: '-', op, ok: true, ...data }),
+  });
   const notifyUnread = (userId) => { const n = notifier.unread(userId); for (const c of clients) if (c.user.id === userId) sendTo(c, { t: 'notif.unread', unread: n }); };
 
   function sendTo(c, msg) { if (c.ws.readyState === 1) c.ws.send(typeof msg === 'string' ? msg : JSON.stringify(msg)); }
@@ -1403,6 +1415,7 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
     const data = JSON.stringify(msg);
     for (const c of clients) sendTo(c, data);
     if (msg.t === 'users' || msg.t === 'loc') readyChanged(); // sharing, photos, people joining or leaving, new locations
+    if (msg.t === 'users') meetups.audienceChanged(); // someone left: they drop out of meet-ups
   }
   const broadcastPresence = () => broadcast({ t: 'presence', online: onlineIds() });
 
@@ -1424,7 +1437,7 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
     for (const c of clients) sendTo(c, e && canSeeExpense(c.user, e) ? { t: 'expense', expense: e } : { t: 'expense.del', id });
   }
   // Subgroups changing changes who's in which chat
-  const broadcastGroups = () => { broadcast({ t: 'subgroups', subgroups: listSubgroups() }); chat.sendChatList(onlineIds()); };
+  const broadcastGroups = () => { broadcast({ t: 'subgroups', subgroups: listSubgroups() }); chat.sendChatList(onlineIds()); meetups.audienceChanged(); };
   function refreshClientsOf(userId) {
     const u = db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
     for (const c of clients) if (c.user.id === userId && u) { c.user = u; sendTo(c, snapshot(u)); }
@@ -1451,6 +1464,7 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
         try { msg = JSON.parse(raw); } catch { return; }
         if (msg.t === 'ping') return ws.send('{"t":"pong"}');
         if (msg.t === 'vis') { client.visible = !!msg.v; return; } // is the app on screen? (decides push vs. in-app only)
+        if (msg.t === 'meetview') { client.meetView = new Set((Array.isArray(msg.ids) ? msg.ids : []).slice(0, 10).map(String)); return; } // meet-up banners on screen
         if (msg.t === 'chatview') { client.chatOpen = typeof msg.chat === 'string' ? msg.chat.slice(0, 80) : null; return; } // which chat is open (no notifications for it)
         if (msg.t === 'device') { // Ready for Japan: this phone's own checks (home screen, notifications, offline maps)
           const fresh = db.prepare('SELECT * FROM users WHERE id = ? AND removed_at IS NULL').get(client.user.id);
@@ -1509,6 +1523,8 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
   const upkeepTimer = setInterval(runUpkeep, STORAGE_EVERY);
   const reminderTimer = setInterval(() => { try { photoReminder(); } catch (e) { console.error(e); } }, +env.PHOTO_REMINDER_EVERY_MS || 5 * 60e3);
   const readyTimerAll = setInterval(readyChanged, 5 * 60e3);
+  const meetupTimer = setInterval(() => { try { meetups.tick(); } catch (e) { console.error('[meetups]', e); } }, +env.MEETUP_TICK_MS || 20e3);
+  meetupTimer.unref();
   readyTimerAll.unref();
   purge.unref();
 
@@ -1577,6 +1593,7 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
       ON CONFLICT(user_id) DO UPDATE SET lat=excluded.lat, lng=excluded.lng, acc=excluded.acc, heading=excluded.heading, speed=excluded.speed,
       batt=COALESCE(excluded.batt, locations.batt), ts=excluded.ts, source=excluded.source`).run(user.id, loc.lat, loc.lng, loc.acc, loc.heading, loc.speed, loc.batt, loc.ts, source);
     broadcast({ t: 'loc', userId: user.id, loc });
+    try { meetups.onLocation(user.id); } catch (e) { console.error('[meetups]', e); } // arrived at a meet-up?
     devPush('loc', { userId: user.id, user: user.name, source, lat: loc.lat, lng: loc.lng, acc: loc.acc, batt: loc.batt, speed: loc.speed, at: loc.ts, lagMs: Date.now() - loc.ts });
     return true;
   }
@@ -2258,6 +2275,9 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
         logActivity(user.id, `${user.name} removed ${LEG_KIND_WORD[prev.kind] || 'a journey'}, ${prev.from_name} to ${prev.to_name} on ${prev.depart_day}`);
         return { ok: true };
       }
+      case 'meetup.save': return meetups.save(user, d.meetup || {});
+      case 'meetup.answer': return meetups.answer(user, d);
+      case 'meetup.cancel': return meetups.cancel(user, String(d.id || ''));
       case 'photo.like': {
         const row = db.prepare('SELECT id FROM daily_photos WHERE id = ? AND deleted_at IS NULL').get(+d.id);
         if (!row) fail('That photo is gone.');
@@ -2381,7 +2401,8 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
   return {
     server,
     userCount,
-    close() { for (const c of clients) c.ws.terminate(); clearInterval(heartbeat); clearInterval(purge); clearInterval(reminderTimer); clearInterval(readyTimerAll); clearTimeout(readyTimer); clearTimeout(upkeepFirst); clearInterval(upkeepTimer); blobs.flushReads?.(); return new Promise((r) => server.close(r)); },
+    close() { for (const c of clients) c.ws.terminate(); clearInterval(heartbeat); clearInterval(purge); clearInterval(reminderTimer); clearInterval(readyTimerAll); clearInterval(meetupTimer); clearTimeout(readyTimer); clearTimeout(upkeepFirst); clearInterval(upkeepTimer); blobs.flushReads?.(); return new Promise((r) => server.close(r)); },
     photoReminder, // for tests
+    meetupTick: () => meetups.tick(), // for tests
   };
 }
