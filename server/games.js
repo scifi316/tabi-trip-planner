@@ -1,14 +1,52 @@
-// Games (1.9): Connect 4 to start with, played inside a chat. Everyone in that chat can watch; only the
+// Games (1.9): Connect 4 and pool, played inside a chat. Everyone in that chat can watch; only the
 // two players can move. Each move is checked here with the same rules module the app uses
 // (public/js/games/), stored in order, and sent to the players and everyone watching, who replay it.
 //
 // Moves carry an id from the phone (clientId), like chat messages, so a move resent after a dropped
 // connection is stored once. Each move also says which move number it is (seq): one made against an
 // out-of-date board is refused, and the reply carries the game as the server has it so the phone resyncs.
+//
+// Pool (TA-30): the server runs each shot through the shared physics and stores the result with it
+// (every ball's position and a hash). That result is final: a phone whose own replay ends differently
+// snaps to it and reports the difference to the developer console.
 import * as connect4 from '../public/js/games/connect4.js';
+import * as pool from '../public/js/games/pool.js';
 
+// What each kind of game needs: read a move from a phone, the game so far, whose turn it is, why a move
+// isn't allowed, the game after a move, what to store, and how it ends. Players are 1 (who moves first)
+// and 2.
 export const GAME_KINDS = {
-  c4: { name: 'Connect 4', rules: connect4, parse: (m) => (Number.isInteger(m) ? m : Number.isInteger(m?.col) ? m.col : NaN) },
+  c4: {
+    name: 'Connect 4', rules: connect4,
+    parse: (m) => (Number.isInteger(m) ? m : Number.isInteger(m?.col) ? m.col : NaN),
+    state: (moves) => connect4.replay(moves.map((x) => x.m)),
+    next: (s) => s.next,
+    illegal: (s, col) => (connect4.legal(s, col) ? '' : Number.isInteger(col) && col >= 0 && col < connect4.COLS ? 'That column is full.' : 'That move isn’t allowed.'),
+    play: (s, col) => connect4.play(s, col),
+    store: (col) => col,
+    over: (s) => connect4.over(s),
+    winner: (s) => s.winner,
+  },
+  pool: {
+    name: 'Pool', rules: pool,
+    parse: (m) => pool.parse(m),
+    state: (moves, g) => pool.current(moves.map((x) => x.m), g.id),
+    next: (s) => s.next,
+    illegal: (s, shot) => (shot ? pool.illegal(s, shot) : 'That shot isn’t allowed.'),
+    play: (s, shot) => pool.play(s, shot),
+    store: (shot, after) => pool.stored(shot, after),
+    over: (s) => pool.over(s),
+    winner: (s) => s.winner,
+    // Phones need the result of the last two shots (the table before and after the newest one); older
+    // shots go without theirs, so a long game stays small
+    wire: (moves) => moves.map((x, i) => {
+      if (i >= moves.length - 2 || !x.m?.r) return x;
+      const { r, ...shot } = x.m;
+      return { ...x, m: shot };
+    }),
+    // Why the game ended, from the side of the player who took the last shot
+    ending: (s) => ({ eight: 'potted the 8', 'eight-early': 'potted the 8 too early', 'eight-foul': 'fouled on the 8' })[s.why] || '',
+  },
 };
 const OPEN = ['invited', 'active'];
 const KEEP_ENDED_MS = 14 * 864e5;   // finished games stay in everyone's list this long (recent results)
@@ -20,9 +58,10 @@ export function createGames({ db, now = Date.now, chat, nameOf, isActive, sendTo
   const movesOf = (id) => db.prepare('SELECT seq, user_id, move, created_at FROM game_moves WHERE game_id = ? ORDER BY seq').all(id)
     .map((m) => ({ by: m.user_id, m: JSON.parse(m.move), at: m.created_at }));
   const kindOf = (g) => GAME_KINDS[g.kind];
+  const wire = (g) => { const moves = movesOf(g.id); return kindOf(g)?.wire ? kindOf(g).wire(moves) : moves; };
   const other = (g, id) => (g.p1 === id ? g.p2 : g.p1);
   const second = (g) => other(g, g.first);
-  const toMove = (g, n) => (n % 2 === 0 ? g.first : second(g));
+  const playerId = (g, no) => (no === 1 ? g.first : no === 2 ? second(g) : null); // rules' player 1 or 2 → who
   const where = (c) => (c === 'trip' ? 'the trip chat' : chat.chatName(c));
   const isPlayer = (g, id) => g.p1 === id || g.p2 === id;
   const canWatch = (userId, g) => isPlayer(g, userId) || chat.canSee(userId, g.chat);
@@ -31,7 +70,7 @@ export function createGames({ db, now = Date.now, chat, nameOf, isActive, sendTo
     return {
       id: g.id, kind: g.kind, chat: g.chat, players: [g.p1, g.p2], first: g.first, status: g.status, result: g.result || null,
       winner: g.winner || null, rematchOf: g.rematch_of || null, rematchId: g.rematch_id || null, messageId: g.message_id || null,
-      createdAt: g.created_at, updatedAt: g.updated_at, endedAt: g.ended_at || null, moves: movesOf(g.id),
+      createdAt: g.created_at, updatedAt: g.updated_at, endedAt: g.ended_at || null, moves: wire(g),
     };
   }
   // Players and everyone who can see the chat get every change
@@ -132,20 +171,26 @@ export function createGames({ db, now = Date.now, chat, nameOf, isActive, sendTo
     const moves = movesOf(g.id);
     const n = moves.length;
     if (seq != null && +seq !== n) return conflict('The game moved on. Here’s the board as it is now.');
-    if (toMove(g, n) !== user.id) return conflict(`It’s ${nameOf(other(g, user.id))}’s turn.`);
-    const s = k.rules.replay(moves.map((x) => x.m));
-    const col = k.parse(m);
-    if (!k.rules.legal(s, col)) return conflict(Number.isInteger(col) && col >= 0 && col < (k.rules.COLS || 0) ? 'That column is full.' : 'That move isn’t allowed.');
-    const after = k.rules.play(s, col);
-    db.prepare('INSERT INTO game_moves(game_id, seq, user_id, move, client_id, created_at) VALUES(?, ?, ?, ?, ?, ?)').run(g.id, n, user.id, JSON.stringify(col), cid, now());
+    const s = k.state(moves, g);
+    if (playerId(g, k.next(s)) !== user.id) return conflict(`It’s ${nameOf(other(g, user.id))}’s turn.`);
+    const mv = k.parse(m);
+    const why = k.illegal(s, mv);
+    if (why) return conflict(why);
+    const after = k.play(s, mv);
+    db.prepare('INSERT INTO game_moves(game_id, seq, user_id, move, client_id, created_at) VALUES(?, ?, ?, ?, ?, ?)').run(g.id, n, user.id, JSON.stringify(k.store(mv, after)), cid, now());
     const opp = other(g, user.id);
     let fresh;
-    if (k.rules.over(after)) {
-      fresh = touch(g, { status: 'over', result: after.winner ? 'win' : 'draw', winner: after.winner ? user.id : null, ended_at: now() });
-      tellAbout(fresh, opp, after.winner ? `${user.name} won your game of ${k.name}` : `Your game of ${k.name} with ${user.name} ended in a draw`, user.id);
+    if (k.over(after)) {
+      const winner = playerId(g, k.winner(after));
+      fresh = touch(g, { status: 'over', result: winner ? 'win' : 'draw', winner, ended_at: now() });
+      const how = k.ending?.(after);
+      tellAbout(fresh, opp, !winner ? `Your game of ${k.name} with ${user.name} ended in a draw`
+        : winner === user.id ? `${user.name} ${how ? `${how} and ` : ''}won your game of ${k.name}`
+          : `You won ${k.name}: ${user.name} ${how || 'lost'}`, user.id);
     } else {
       fresh = touch(g, {});
-      tellAbout(fresh, opp, `Your turn in ${k.name} against ${user.name}`, user.id); // repeats merge: one unread "your turn" per game
+      // Only when the turn passes (in pool, potting one of yours means you go again)
+      if (playerId(g, k.next(after)) === opp) tellAbout(fresh, opp, `Your turn in ${k.name} against ${user.name}`, user.id); // repeats merge: one unread "your turn" per game
     }
     return { ok: true, g: publish(fresh) };
   }

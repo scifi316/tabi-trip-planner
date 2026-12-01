@@ -1629,3 +1629,56 @@ button.c4-col:not([disabled]):hover .c4-cell.next, button.c4-col:focus-visible .
 .g-card-btns { display: flex; gap: 6px; margin-top: 7px; }
 .g-card-icon { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 10px; background: var(--surface-2); color: var(--ink-2); flex: none; }
 .bubble.k-game .msg-time { color: var(--ink-3); opacity: 1; }
+
+/* ---------- pool (1.9): the table is a canvas (poolview.js) ---------- */
+.pool-mini { display: block; width: 58px; flex: none; border-radius: 5px; }
+.game-card .pool-mini { margin-top: 2px; }
+.g-kinds { display: flex; gap: 8px; }
+.g-kinds .btn { flex: 1; }
+.g-check { margin: 4px 0 0; text-align: center; }
+.friend-play { display: flex; gap: 8px; }
+.friend-play .btn { flex: 1; }
+.pool-chip { display: block; width: 14px; height: 14px; flex: none; border-radius: 50%; }
+.pool-chip.solids { background: #f2c12e; box-shadow: inset 0 -2px 0 rgba(0, 0, 0, .18); }
+.pool-chip.stripes { background: linear-gradient(#f4f1e6 0 28%, #1f5fbf 28% 72%, #f4f1e6 72%); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .15); }
+.pool-chip.open { background: none; box-shadow: inset 0 0 0 2px var(--ink-3); }
+.game-wrap.pool .g-tag { font-weight: 600; }
+.pool-board { flex-direction: column; align-items: center; gap: 8px; width: 100%; }
+.pool-stage { display: flex; justify-content: center; width: 100%; }
+.pool-canvas { display: block; border-radius: 10px; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.pool-canvas:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.pool-under { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 22px; width: 100%; }
+.pool-caption { margin: 0; font-size: 14px; color: var(--ink-2); text-align: center; }
+.pool-caption:empty { display: none; }
+.pool-controls { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; max-width: 560px; }
+.pool-controls[hidden] { display: none; }
+.pool-fine { display: flex; gap: 4px; flex: none; }
+.pool-nudge { width: 44px; height: 44px; border-radius: 12px; background: var(--surface-2); font-size: 21px; line-height: 1; touch-action: manipulation; }
+.pool-power { flex: 1 1 120px; display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 12.5px; color: var(--ink-2); }
+.pool-power input { width: 100%; min-height: 30px; margin: 0; accent-color: var(--accent); touch-action: pan-y; }
+.pool-shoot { flex: none; min-width: 92px; min-height: 44px; }
+.pool-hint { margin: 0; text-align: center; }
+.pool-hint[hidden] { display: none; }
+/* The table gets nearly the whole screen: the sheet is taller than most, and wider on a computer */
+.sheet.game-sheet.pool { max-height: calc(100dvh - var(--safe-t) - 10px); }
+@media (min-width: 900px) { .sheet.game-sheet.pool { width: min(860px, calc(100vw - 132px)); max-height: calc(100dvh - 32px); } }
+@media (orientation: landscape) and (max-height: 520px) {
+  .game-wrap.pool { align-items: flex-start; }
+  .game-wrap.pool .game-board { flex: 1 1 auto; }
+  .game-wrap.pool .game-side { flex: 0 0 160px; }
+  .game-wrap.pool .g-player .g-tag { display: inline; }
+  .pool-controls { gap: 8px; }
+  .pool-nudge { width: 40px; height: 40px; }
+}
+
+/* Check pool on this phone */
+.pool-check { padding: 12px 14px; border-radius: 14px; background: var(--surface-2); margin-bottom: 12px; }
+.pool-check-result { margin: 0 0 8px; font-size: 17px; font-weight: 700; }
+.pool-check.ok .pool-check-result { color: var(--c-confirmed); }
+.pool-check.bad .pool-check-result { color: var(--c-missed); }
+.pool-check-hash { display: flex; justify-content: space-between; align-items: baseline; margin: 0; }
+.pool-check-hash span { color: var(--ink-2); font-size: 14px; }
+.pool-check-hash b { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 20px; letter-spacing: .04em; }
+.pool-check-facts { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0 0 12px; font-size: 14px; }
+.pool-check-facts dt { color: var(--ink-2); }
+.pool-check-facts dd { margin: 0; overflow-wrap: anywhere; }
