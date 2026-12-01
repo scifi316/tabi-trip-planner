@@ -2,6 +2,19 @@
   "about": "What's new in Tabi, newest first. Every release that changes package.json's version adds an entry here in the same pull request (test/changelog.test.mjs checks). Write changes for the people using the app, one short sentence each.",
   "releases": [
     {
+      "version": "1.8.15",
+      "date": "2026-11-30",
+      "tag": "Pre 1.9",
+      "tickets": ["TA-23", "TA-24", "TA-25", "TA-26"],
+      "changes": [
+        "Play Connect 4 with anyone on the trip: tap the games button in Chat, or Challenge on a friend's card.",
+        "Each game gets a card in its chat, so everyone there can watch it live. Only the two players can move.",
+        "The chat's games list shows whose turn it is, games being played, and recent results.",
+        "You get a notification when you're challenged, when it's your turn and when a game ends, but not while you're looking at it. Switch it off under Games in Notifications.",
+        "Finish a game and ask for a rematch: the other player goes first."
+      ]
+    },
+    {
       "version": "1.8.14",
       "date": "2026-11-29",
       "tag": "Pre 1.9",

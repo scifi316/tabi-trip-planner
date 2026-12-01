@@ -267,6 +267,7 @@ const overviewView = {
       ['By status', Object.entries(c.byStatus).map(([k, n]) => `${esc(k)} ${n}`).join(', ') || '–'], ['Votes', c.votes], ['Subgroups', c.subgroups],
       ['Expenses', `${c.expenses} (${c.privateExpenses} private), ${c.payments} payments`], ['Receipts', `${c.attachments} (${bytes(c.attachmentBytes)})`],
       ['Search cache entries', c.geocache], ['Activity items', c.activity],
+      ['Games', c.games ? `${c.games.n || 0} (${c.games.active || 0} being played, ${c.games.invited || 0} waiting for an answer, ${c.games.over || 0} finished)` : '–'],
       ['Lock-screen notifications', c.push ? `${c.push.n} device${c.push.n === 1 ? '' : 's'} (${c.push.people} people)${c.push.failing ? `, <span class="badge warn">${c.push.failing} failing</span>` : ''}${c.push.lastOk ? `, last delivered ${ago(c.push.lastOk)}` : ''}` : '–']]));
     patchHtml($('#ov-settings'), kv([
       ['Private-link gate', yes(o.features.privateLinkGate)], ['Cloudflare Tunnel', yes(o.features.tunnel)], ['Durable storage (R2)', yes(o.features.durableStorage)],

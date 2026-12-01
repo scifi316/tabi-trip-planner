@@ -139,6 +139,12 @@ async function renderFriend() {
         <button class="btn" data-money>${icon('yen')}Expenses together</button>
         ${owes ? `<button class="btn primary" data-settle>${owes > 0 ? 'Record payment' : 'Settle up'}</button>` : ''}
       </div>
+    </section>
+
+    <section class="friend-section">
+      <h3>${icon('game', 'small')} Play</h3>
+      <p class="help">A game in the trip chat, so everyone can watch.</p>
+      <button class="btn block" data-play>${icon('game')}Challenge ${esc(u.name.split(' ')[0])} to Connect 4</button>
     </section>`;
 
   const b = friendSheet.body;
@@ -148,6 +154,7 @@ async function renderFriend() {
   bindReactionRow(b, u);
   b.querySelector('[data-itin]').onclick = () => { friendSheet.close(); emit('itin-person', u.id); emit('go', 'itinerary'); };
   b.querySelector('[data-money]').onclick = () => { friendSheet.close(); emit('money-with', u.id); emit('go', 'money'); };
+  b.querySelector('[data-play]').onclick = async () => { friendSheet.close(); (await import('./games.js')).challenge(u.id, 'trip'); };
   b.querySelector('[data-settle]')?.addEventListener('click', async () => {
     const { openPayment } = await import('./money.js');
     const me = state.me.id;

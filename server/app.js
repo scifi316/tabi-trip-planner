@@ -15,6 +15,7 @@ import { readiness, summary as readySummary, cleanReport } from './ready.js';
 import { imageSize } from './images.js';
 import { createPusher } from './push.js';
 import { createChat, isKlipyMedia } from './chat.js';
+import { createGames } from './games.js';
 import { APK_MAX, appInfo, assetLinks } from './apk.js';
 
 export function createApp({ db, blobs, root, dataDir = '', env = process.env, getHealth = () => ({}) }) {
@@ -365,6 +366,7 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
       stays: listStays(),
       legs: listLegs(),
       chats: chat.listFor(me.id),
+      games: games.listFor(me.id),
       expenses: db.prepare('SELECT * FROM expenses WHERE deleted_at IS NULL').all().map(expenseRow).filter((e) => canSeeExpense(me, e)),
       locations: listLocations(),
       online: onlineIds(),
@@ -1301,6 +1303,13 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
     viewersOf: (ch) => new Set([...clients].filter((c) => c.visible !== false && c.chatOpen === ch).map((c) => c.user.id)),
     notifier: { notify: (...a) => notifier.notify(...a) }, isReaction: (e) => isReaction(e),
   });
+  const games = createGames({
+    db, now, chat, nameOf: (id) => nameOf(id),
+    isActive: (id) => !!db.prepare('SELECT 1 FROM users WHERE id = ? AND removed_at IS NULL').get(+id),
+    sendToUsers: (ids, msg) => { const set = new Set(ids); const data = JSON.stringify(msg); for (const c of clients) if (set.has(c.user.id)) sendTo(c, data); },
+    viewersOf: (id) => new Set([...clients].filter((c) => c.visible !== false && c.gameOpen === id).map((c) => c.user.id)),
+    notifier: { notify: (...a) => notifier.notify(...a) },
+  });
   const notifier = createNotifier({ db, deliver: (userId, item, unread) => {
     let onScreen = false;
     for (const c of clients) if (c.user.id === userId) { sendTo(c, { t: 'notif', item, unread }); if (c.visible !== false) onScreen = true; }
@@ -1362,6 +1371,7 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
         if (msg.t === 'ping') return ws.send('{"t":"pong"}');
         if (msg.t === 'vis') { client.visible = !!msg.v; return; } // is the app on screen? (decides push vs. in-app only)
         if (msg.t === 'chatview') { client.chatOpen = typeof msg.chat === 'string' ? msg.chat.slice(0, 80) : null; return; } // which chat is open (no notifications for it)
+        if (msg.t === 'gameview') { client.gameOpen = Number.isInteger(msg.id) ? msg.id : null; return; } // which game is on screen (no turn notifications for it)
         if (msg.t === 'device') { // Ready for Japan: this phone's own checks (home screen, notifications, offline maps)
           const fresh = db.prepare('SELECT * FROM users WHERE id = ? AND removed_at IS NULL').get(client.user.id);
           if (fresh && saveDevice(fresh, msg, client.ua)) { client.deviceId = String(msg.id); readyChanged(); }
@@ -2060,6 +2070,15 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
       }
       case 'chat.react': chat.react(user, d.id, String(d.emoji || ''), !!d.on); return { ok: true };
       case 'chat.read': chat.markRead(user.id, String(d.chat || ''), d.id); return { ok: true };
+      // ---- games (played inside a chat) ----
+      case 'game.create': return { ok: true, g: games.create(user, d) };
+      case 'game.accept': return { ok: true, g: games.accept(user, d.id) };
+      case 'game.decline': return { ok: true, g: games.decline(user, d.id) };
+      case 'game.cancel': return { ok: true, g: games.cancel(user, d.id) };
+      case 'game.move': return games.move(user, d);
+      case 'game.resign': return { ok: true, g: games.resign(user, d.id) };
+      case 'game.rematch': return { ok: true, g: games.rematch(user, d.id) };
+      case 'game.get': return { ok: true, g: games.view(user.id, d.id) };
       case 'stay.save': {
         const s = d.stay || {};
         if (!/^[\w-]{6,64}$/.test(String(s.id || ''))) fail('Bad stay id');
@@ -2234,6 +2253,7 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
           profilePhotos: count('SELECT COUNT(*) n FROM users WHERE avatar IS NOT NULL'),
           push: pusher.stats(),
           chat: { ...chat.stats(), mediaBytes: chat.mediaBytes() },
+          games: games.stats(),
         },
         storage: blobs.stats?.() || null,
         clients: [...clients].map((c) => ({ user: c.user.name, since: c.since, ip: c.ip, ua: c.ua, build: c.build || null, current: !c.build || c.build === BUILD })),
