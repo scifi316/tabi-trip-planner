@@ -357,6 +357,13 @@ export function openDb(dataDir) {
   // The newest recovery code stays viewable in Settings until its owner confirms they saved it; then only the hash is kept.
   add('users', 'recovery_pending', 'TEXT');
   add('users', 'recovery_ack_at', 'INTEGER');
+  // Stay card for taxis and check-in (TA-39)
+  add('stays', 'name_ja', 'TEXT');
+  add('stays', 'address_ja', 'TEXT');
+  add('stays', 'phone', 'TEXT');
+  add('stays', 'checkin_from', 'TEXT');  // HH:MM; empty means the usual 15:00
+  add('stays', 'checkout_by', 'TEXT');   // HH:MM; empty means the usual 10:00 (the leave-by card reads it)
+  add('stays', 'access_notes', 'TEXT');  // door and Wi-Fi
   restoreFormerMembers(db);
   return db;
 }

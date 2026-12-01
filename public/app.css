@@ -1537,3 +1537,45 @@ a.btn { text-decoration: none; }
 .ready-steps li + li { margin-top: 8px; }
 .ready-sheet p { margin-top: 0; }
 .ready-todo { margin: 0 0 14px; padding-left: 22px; font-weight: 600; line-height: 1.6; }
+
+/* ---------- stay card for taxis and check-in (TA-39) ---------- */
+.driver-btn { margin-bottom: 12px; }
+.stay-address.ja { font-size: 15.5px; color: var(--ink); }
+.stay-times { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 6px 0 10px; font-size: 14px; color: var(--ink-2); }
+.stay-times .today { color: var(--accent); font-weight: 700; }
+.stay-access { margin: 0 0 12px; padding: 10px 12px; border-radius: 12px; background: var(--surface-2); }
+.stay-access b { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink-2); }
+.stay-access p { margin: 4px 0 0; white-space: pre-wrap; user-select: text; font-size: 15px; }
+.stay-more { margin: 4px 0 10px; border-top: 1px solid var(--line); padding-top: 10px; }
+.stay-more summary { cursor: pointer; font-weight: 600; margin-bottom: 10px; }
+.driver-chip { padding: 0 10px; }
+.driver-chip .i { margin: 0; }
+
+/* Show the driver: full screen, the Japanese address as large as fits, readable at arm's length */
+.driver-card {
+  position: fixed; inset: 0; z-index: 2147483000; display: flex; flex-direction: column; gap: 12px;
+  padding: max(18px, var(--safe-t)) max(18px, var(--safe-r)) max(18px, var(--safe-b)) max(18px, var(--safe-l));
+  background: #fff; color: #111; overflow-y: auto; overscroll-behavior: contain;
+}
+.driver-close { position: absolute; top: max(10px, var(--safe-t)); right: max(10px, var(--safe-r)); width: 48px; height: 48px; display: grid; place-items: center; border: 0; border-radius: 24px; background: #eee; color: #111; z-index: 2; }
+.driver-text { display: flex; flex-direction: column; gap: 14px; padding-right: 52px; }
+.driver-ask { margin: 0; font-size: clamp(18px, 4.6vw, 30px); font-weight: 600; color: #444; }
+.driver-addr { margin: 0; font-size: clamp(30px, 8.6vw, 72px); font-weight: 800; line-height: 1.3; word-break: keep-all; overflow-wrap: anywhere; user-select: text; }
+.driver-addr.en { font-size: clamp(26px, 7vw, 56px); word-break: normal; }
+.driver-addr .nb { white-space: nowrap; }
+.driver-name { display: flex; flex-direction: column; gap: 2px; margin: 0; font-size: clamp(20px, 5.4vw, 38px); font-weight: 700; }
+.driver-name .en { font-size: .6em; font-weight: 500; color: #555; }
+.driver-phone { display: inline-flex; align-items: center; gap: 10px; align-self: flex-start; padding: 8px 16px; border-radius: 14px; background: #f1f3f7; color: #111; font-size: clamp(20px, 5.4vw, 34px); font-weight: 700; text-decoration: none; }
+.driver-phone .i { width: 1em; height: 1em; }
+.driver-hint { margin: 0; font-size: 15px; color: #8a4b00; }
+.driver-map { flex: 1 1 200px; min-height: 180px; border-radius: 16px; overflow: hidden; background: #e8e8e4; }
+.driver-map[hidden] { display: none; }
+@media (orientation: landscape) and (max-height: 560px) {
+  .driver-card { flex-direction: row; align-items: stretch; }
+  .driver-text { flex: 1.5; min-width: 0; justify-content: center; }
+  .driver-addr { font-size: clamp(26px, 9vh, 60px); }
+  .driver-ask { font-size: clamp(16px, 4.6vh, 26px); }
+  .driver-name { font-size: clamp(18px, 6vh, 32px); }
+  .driver-phone { font-size: clamp(18px, 6vh, 28px); }
+  .driver-map { flex: 1; min-height: 0; margin-top: 52px; }
+}

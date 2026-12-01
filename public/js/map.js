@@ -6,7 +6,7 @@ import { openFriends, openFriend } from './friends.js';
 import { emojiHtml } from './emoji.js';
 import { dayPhotoButton, bindDayPhotoButtons } from './photos.js';
 import { dressStyle, satelliteOn, setSatellite } from './basemap.js';
-import { openStay, openStays, openStayEditor, stayFor, stayTonight } from './stays.js';
+import { openStay, openStays, openStayEditor, stayFor, stayTonight, openDriverCard } from './stays.js';
 import { $, esc, icon, avatar, initials, STATUS, fmtDay, ago, debounce, toast, closePeekSheets, openSheet } from './ui.js';
 import { meMarkerKey, meMarkerHtml, meMarkerLabel, meChipAvatar } from './memarker.js';
 import { openPlace, selectedPlaceId } from './place.js';
@@ -574,6 +574,8 @@ function renderFriends() {
   chips.push(home
     ? `<button class="friend-chip home-chip" data-home aria-label="${tonight ? 'Home' : 'Next stay'}: ${esc(home.name)}" data-tip="${tonight ? 'Where we’re staying tonight' : 'Where we’re staying next'}: ${esc(home.name)}">${icon('home', 'small')}<span>${tonight ? 'Home' : 'Next stay'}</span></button>`
     : `<button class="friend-chip home-chip add" data-home-add data-tip="Add where you’re staying (hotel, Airbnb…) so everyone can find it">${icon('home', 'small')}<span>Add stay</span></button>`);
+  // Show the driver (TA-39): one tap from the map to the stay's address in Japanese, large
+  if (home) chips.push(`<button class="friend-chip driver-chip" data-driver aria-label="Show a taxi driver the address of ${esc(home.name)}" data-tip="Show a taxi driver the address">${icon('taxi', 'small')}</button>`);
   if (others.length) chips.push(`<button class="friend-chip friends-btn" data-friends aria-label="Friends: ${liveCount} sharing live" data-tip="Friends: where everyone is, their plans, and money between you">${icon('users', 'small')}<span>Friends</span>${liveCount ? `<span class="age num">${liveCount} live</span>` : ''}</button>`);
   for (const g of dayGroups) {
     chips.push(`<button class="friend-chip group-chip" data-group="${g.id}" style="--g:${esc(g.color)}" aria-pressed="${currentGroup() === g.id}"><span class="group-dot"></span><span>${esc(g.name)}</span><span class="age num">${g.memberIds.length}</span></button>`);
@@ -603,6 +605,7 @@ function renderFriends() {
   row.innerHTML = chips.join('');
   row.querySelector('[data-groups]').onclick = () => openGroups();
   row.querySelector('[data-home]')?.addEventListener('click', () => openStay(home.id));
+  row.querySelector('[data-driver]')?.addEventListener('click', () => openDriverCard(home.id));
   row.querySelector('[data-home-add]')?.addEventListener('click', () => openStayEditor());
   row.querySelector('[data-friends]')?.addEventListener('click', () => openFriends());
   row.querySelectorAll('[data-group]').forEach((b) => b.onclick = () => emit('focus-group', b.dataset.group));

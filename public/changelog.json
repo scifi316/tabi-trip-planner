@@ -2,6 +2,18 @@
   "about": "What's new in Tabi, newest first. Every release that changes package.json's version adds an entry here in the same pull request (test/changelog.test.mjs checks). Write changes for the people using the app, one short sentence each.",
   "releases": [
     {
+      "version": "1.8.19",
+      "date": "2026-12-01",
+      "tag": "Pre 1.9",
+      "tickets": ["TA-39"],
+      "changes": [
+        "Show the driver: tap the taxi button by Home, or on a stay, for its Japanese address in large type, its phone and a small map. Works offline.",
+        "Stays can have their address and name in Japanese. When you find a stay on the map, Tabi suggests the Japanese address for you to check.",
+        "Stays have a phone number, check-in and checkout times, and a place for the door code and Wi-Fi.",
+        "The stay card says when you can check in, and on the last morning when to check out. The leave-by card uses that checkout time."
+      ]
+    },
+    {
       "version": "1.8.18",
       "date": "2026-11-30",
       "tag": "Pre 1.9",

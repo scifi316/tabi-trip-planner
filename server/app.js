@@ -5,7 +5,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
 import { WebSocketServer } from 'ws';
-import { resolveLink, extractUrls, myMapsId, fetchMyMapsKml, photonAddress, geocode } from './links.js';
+import { resolveLink, extractUrls, myMapsId, fetchMyMapsKml, photonAddress, photonAddressJa, geocode } from './links.js';
 import os from 'node:os';
 import { createAuth, parseCookies } from './auth.js';
 import { devPush, devRecent, devSubscribe, startedAt } from './devlog.js';
@@ -174,7 +174,8 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
   };
   // ---- stays ----
   const listStays = () => db.prepare('SELECT * FROM stays WHERE deleted_at IS NULL ORDER BY COALESCE(start_day, \'0\'), created_at').all()
-    .map((s) => ({ id: s.id, name: s.name, address: s.address || '', lat: s.lat, lng: s.lng, startDay: s.start_day, endDay: s.end_day, notes: s.notes || '', by: s.created_by }));
+    .map((s) => ({ id: s.id, name: s.name, address: s.address || '', lat: s.lat, lng: s.lng, startDay: s.start_day, endDay: s.end_day, notes: s.notes || '', by: s.created_by,
+      nameJa: s.name_ja || '', addressJa: s.address_ja || '', phone: s.phone || '', checkinFrom: s.checkin_from || '', checkoutBy: s.checkout_by || '', accessNotes: s.access_notes || '' }));
   const broadcastStays = () => broadcast({ t: 'stays', stays: listStays() });
   // ---- travel legs (TA-37) ----
   const LEG_KINDS = ['flight', 'train', 'bus', 'ferry', 'other'];
@@ -903,6 +904,24 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
 
       // An address (or a map link) to a spot on the map, for stays. Japanese addresses with building
       // numbers often aren't in OpenStreetMap, so we retry with less detail and say it's approximate.
+      // The Japanese address of a spot, from the map in its local language, for the stay card (TA-39).
+      // A suggestion: people can correct it. Empty when the map doesn't know it or can't be reached.
+      if (p === '/api/address-ja' && req.method === 'GET') {
+        const lat = +url.searchParams.get('lat'), lng = +url.searchParams.get('lng');
+        if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return send(res, 400, { error: 'Bad location' });
+        const key = `ja:${lat.toFixed(5)},${lng.toFixed(5)}`;
+        let hit = cache.get(key);
+        if (!hit) {
+          try {
+            const r = await fetch(`https://photon.komoot.io/reverse?lang=default&lat=${lat}&lon=${lng}`, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(6000) });
+            const f = r.ok ? (await r.json()).features?.[0] : null;
+            hit = { name: f?.properties?.name || '', address: f ? photonAddressJa(f.properties) : '' };
+            if (f) cache.set(key, hit);
+          } catch { hit = { name: '', address: '' }; }
+        }
+        return send(res, 200, hit);
+      }
+
       if (p === '/api/address' && req.method === 'GET') {
         const q = String(url.searchParams.get('q') || '').trim().slice(0, 200);
         if (!q) return send(res, 200, { results: [] });
@@ -2092,13 +2111,25 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
         const start = s.startDay || null, end = s.endDay || s.startDay || null;
         if (!isDay(start) || !isDay(end)) fail('Dates must look like 2026-03-14');
         if (start && end && end < start) fail('The last night has to be on or after the first.');
+        // For taxis and check-in (TA-39). A phone that's an older version doesn't send these: keep what's there.
+        const hhmm = (v, what) => { const t = String(v ?? '').trim(); if (!t) return null; if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(t)) fail(`${what} must be a time like 15:00.`); return t; };
+        const has = (k) => Object.prototype.hasOwnProperty.call(s, k);
         const prev = db.prepare('SELECT * FROM stays WHERE id = ? AND deleted_at IS NULL').get(s.id);
-        if (prev) db.prepare('UPDATE stays SET name = ?, address = ?, lat = ?, lng = ?, start_day = ?, end_day = ?, notes = ?, updated_at = ? WHERE id = ?')
-          .run(name, str(s.address, 200), lat, lng, start, end, str(s.notes, 400), now(), s.id);
+        const extra = {
+          name_ja: has('nameJa') ? str(s.nameJa, 80) : prev?.name_ja ?? null,
+          address_ja: has('addressJa') ? str(s.addressJa, 200) : prev?.address_ja ?? null,
+          phone: has('phone') ? (String(s.phone || '').replace(/[^\d+()\- ]/g, '').trim().slice(0, 30) || null) : prev?.phone ?? null,
+          checkin_from: has('checkinFrom') ? hhmm(s.checkinFrom, 'Check-in') : prev?.checkin_from ?? null,
+          checkout_by: has('checkoutBy') ? hhmm(s.checkoutBy, 'Checkout') : prev?.checkout_by ?? null,
+          access_notes: has('accessNotes') ? str(s.accessNotes, 400) : prev?.access_notes ?? null,
+        };
+        const ex = Object.values(extra);
+        if (prev) db.prepare('UPDATE stays SET name = ?, address = ?, lat = ?, lng = ?, start_day = ?, end_day = ?, notes = ?, name_ja = ?, address_ja = ?, phone = ?, checkin_from = ?, checkout_by = ?, access_notes = ?, updated_at = ? WHERE id = ?')
+          .run(name, str(s.address, 200), lat, lng, start, end, str(s.notes, 400), ...ex, now(), s.id);
         else {
           if (db.prepare('SELECT COUNT(*) n FROM stays WHERE deleted_at IS NULL').get().n >= 30) fail('That’s a lot of stays. Remove an old one first.');
-          db.prepare('INSERT INTO stays(id, name, address, lat, lng, start_day, end_day, notes, created_by, created_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-            .run(s.id, name, str(s.address, 200), lat, lng, start, end, str(s.notes, 400), user.id, now());
+          db.prepare('INSERT INTO stays(id, name, address, lat, lng, start_day, end_day, notes, name_ja, address_ja, phone, checkin_from, checkout_by, access_notes, created_by, created_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+            .run(s.id, name, str(s.address, 200), lat, lng, start, end, str(s.notes, 400), ...ex, user.id, now());
         }
         broadcastStays();
         const when = start ? ` (${start === end ? start : `${start} to ${end}`})` : '';
