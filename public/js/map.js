@@ -5,6 +5,7 @@ import { openGroups, groupWhere } from './groups.js';
 import { openFriends, openFriend } from './friends.js';
 import { emojiHtml } from './emoji.js';
 import { dayPhotoButton, bindDayPhotoButtons } from './photos.js';
+import { weatherChip, bindWeather } from './weather.js';
 import { dressStyle, satelliteOn, setSatellite } from './basemap.js';
 import { openStay, openStays, openStayEditor, stayFor, stayTonight, openDriverCard } from './stays.js';
 import { $, esc, icon, avatar, initials, STATUS, fmtDay, ago, debounce, toast, closePeekSheets, openSheet } from './ui.js';
@@ -109,6 +110,7 @@ export function initMap() {
   initLeaveCard(); // on a travel day: when to leave for the next flight or train
 
   on('places', () => { renderPlaces(); renderStrip(); });
+  on('weather', () => renderStrip());
   on('photos', () => renderStrip());
   on('stays', () => { renderStays(); renderFriends(); });
   on('focus-stay', (id) => {
@@ -755,8 +757,9 @@ export function renderStrip() {
   const nextIdx = stops.findIndex((s) => s.state === 'todo');
   const dayNo = days.indexOf(stripDay) + 1;
   const label = stripDay === t ? 'Today' : fmtDay(stripDay, { weekday: 'short', day: 'numeric', month: 'short' });
+  const wxChip = weatherChip(stripDay);
   const leftText = !stops.length ? '' : stripDay < t ? (left ? `<b>${left}</b> missed` : 'Day done')
-    : left === 0 ? 'All done' : `<b class="num">${left}</b> ${left === 1 ? 'stop' : 'stops'} left`;
+    : left === 0 ? 'All done' : `<b class="num">${left}</b> ${dayGroups.length && wxChip ? '' : left === 1 ? 'stop ' : 'stops '}left`; // short when the weather and the group share the strip
 
   // progress: line coloured through the last visited/skipped stop before the next one
   let lastDone = -1;
@@ -768,6 +771,7 @@ export function renderStrip() {
       <button class="strip-day" data-itin aria-label="Open this day in the itinerary"><b>${esc(label)}</b><span>${dayGroups.length ? `Day ${dayNo}` : `Day ${dayNo} of ${days.length}`}</span></button>
       ${dayGroups.length ? `<button class="strip-group" data-pick-group style="--g:${esc(grp?.color || 'var(--ink-3)')}" aria-label="Whose stops to show">${grp ? esc(grp.name) : 'Everyone'}</button>` : ''}
       <span class="strip-left">${leftText}</span>
+      ${wxChip}
       ${dayPhotoButton(stripDay, 'strip')}
       <button class="icon-btn small" data-next aria-label="Next day" ${i >= days.length - 1 ? 'disabled' : ''}>${icon('chevron-right')}</button>
     </div>
@@ -783,6 +787,7 @@ export function renderStrip() {
   el.querySelector('[data-next]').onclick = () => emit('strip-day', days[i + 1]);
   el.querySelector('[data-itin]').onclick = () => { emit('itin-day', stripDay); emit('go', 'itinerary'); };
   bindDayPhotoButtons(el);
+  bindWeather(el);
   el.querySelector('[data-plan]')?.addEventListener('click', () => { emit('itin-day', stripDay); emit('go', 'itinerary'); });
   el.querySelectorAll('.rail-stop').forEach((b) => b.onclick = () => emit('focus-place', b.dataset.id));
   el.querySelector('[data-pick-group]')?.addEventListener('click', () => {

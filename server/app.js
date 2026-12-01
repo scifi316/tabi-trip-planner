@@ -504,6 +504,45 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
 
   const validName = (n) => { n = String(n || '').trim(); return n.length >= 1 && n.length <= 24 ? n : null; };
 
+  // ---------- weather (TA-40) ----------
+  const weatherCache = new Map(); // "lat,lng|tz" -> { fetchedAt, days, hours }
+  const weatherWaits = new Map(); // one request at a time per place
+  const WEATHER_TTL = +(env.WEATHER_TTL_MS || 3600e3);
+  async function weatherFor(key, lat, lng, tz) {
+    const k = `${key}|${tz}`;
+    const hit = weatherCache.get(k);
+    if (hit && now() - hit.fetchedAt < WEATHER_TTL) return hit;
+    if (weatherWaits.has(k)) return weatherWaits.get(k);
+    const job = (async () => {
+      try {
+        const q = `latitude=${lat}&longitude=${lng}&timezone=${encodeURIComponent(tz)}&forecast_days=16`
+          + '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,snowfall_sum'
+          + '&hourly=temperature_2m,precipitation_probability,weather_code';
+        const r = await fetch(`https://api.open-meteo.com/v1/forecast?${q}`, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(8000) });
+        if (!r.ok) throw new Error(`Open-Meteo ${r.status}`);
+        const j = await r.json();
+        const d = j.daily || {}, h = j.hourly || {};
+        const days = {}, hours = {};
+        (d.time || []).forEach((day, i) => {
+          days[day] = { code: d.weather_code?.[i] ?? null, max: d.temperature_2m_max?.[i] ?? null, min: d.temperature_2m_min?.[i] ?? null,
+            rain: d.precipitation_probability_max?.[i] ?? null, snow: d.snowfall_sum?.[i] ?? null };
+        });
+        (h.time || []).forEach((t, i) => {
+          const day = t.slice(0, 10), hr = +t.slice(11, 13);
+          (hours[day] ||= []).push([hr, h.temperature_2m?.[i] ?? null, h.weather_code?.[i] ?? null, h.precipitation_probability?.[i] ?? null]);
+        });
+        const fresh = { fetchedAt: now(), days, hours };
+        weatherCache.set(k, fresh);
+        if (weatherCache.size > 200) weatherCache.delete(weatherCache.keys().next().value);
+        return fresh;
+      } catch {
+        return hit || null; // the last forecast, with its time, beats none
+      } finally { weatherWaits.delete(k); }
+    })();
+    weatherWaits.set(k, job);
+    return job;
+  }
+
   async function photon(pathAndQuery) {
     const key = 'p:' + pathAndQuery;
     const hit = cache.get(key);
@@ -904,6 +943,23 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
 
       // An address (or a map link) to a spot on the map, for stays. Japanese addresses with building
       // numbers often aren't in OpenStreetMap, so we retry with less detail and say it's approximate.
+      // Weather for the trip's days (TA-40): Open-Meteo's free forecast, 16 days, through the Tabi server so
+      // each phone doesn't call it. At most one request per place an hour; if Open-Meteo can't be reached, the
+      // last forecast is returned with its time. Places are rounded to about 1 km. Temperatures in °C.
+      if (p === '/api/weather' && req.method === 'GET') {
+        const tz = /^[A-Za-z_]+(\/[A-Za-z_+\-]+){1,2}$/.test(url.searchParams.get('tz') || '') ? url.searchParams.get('tz') : 'Asia/Tokyo';
+        const pts = String(url.searchParams.get('at') || '').split(';').slice(0, 12).map((x) => x.split(',').map(Number))
+          .filter(([la, ln]) => Number.isFinite(la) && Number.isFinite(ln) && Math.abs(la) <= 90 && Math.abs(ln) <= 180)
+          .map(([la, ln]) => [Math.round(la * 100) / 100, Math.round(ln * 100) / 100]);
+        const out = [];
+        for (const [la, ln] of pts) {
+          const key = `${la.toFixed(2)},${ln.toFixed(2)}`;
+          const w = await weatherFor(key, la, ln, tz);
+          if (w) out.push({ key, ...w });
+        }
+        return send(res, 200, { points: out });
+      }
+
       // The Japanese address of a spot, from the map in its local language, for the stay card (TA-39).
       // A suggestion: people can correct it. Empty when the map doesn't know it or can't be reached.
       if (p === '/api/address-ja' && req.method === 'GET') {
