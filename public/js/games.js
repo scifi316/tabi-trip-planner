@@ -1,12 +1,15 @@
-// Games (1.9): Connect 4, played inside a chat. Each game has a card in the chat it started in, a list of
-// games per chat (challenge someone, your turn, live games to watch, recent results), and a board.
-// Moves go through the outbox like chat messages, show straight away as "sending", and the server checks
-// them with the same rules module (games/connect4.js). Anyone in the chat can watch; only players move.
+// Games (1.9): Connect 4 and pool, played inside a chat. Each game has a card in the chat it started in,
+// a list of games per chat (challenge someone, your turn, live games to watch, recent results), and a
+// board. Moves go through the outbox like chat messages, show straight away as "sending", and the server
+// checks them with the same rules modules (games/connect4.js, games/pool.js). Anyone in the chat can
+// watch; only players move. Pool's table and aiming are in poolview.js.
 import { state, on, op, emit, wsSend, userById } from './store.js';
 import { $, esc, icon, avatar, toast, openSheet, confirmSheet, ago } from './ui.js';
 import * as c4 from './games/connect4.js';
+import * as pool from './games/pool.js';
+import { createPoolView, miniTable, groupName } from './poolview.js';
 
-const NAMES = { c4: 'Connect 4' };
+const NAMES = { c4: 'Connect 4', pool: 'Pool' };
 const meId = () => state.me?.id;
 const first = (id) => (userById(id)?.name || 'Someone').split(' ')[0];
 const who = (id) => (id === meId() ? 'You' : first(id));
@@ -15,10 +18,28 @@ const isPlayer = (g, id = meId()) => g.players.includes(id);
 const second = (g) => other(g, g.first);
 // 'You vs Sam' for my games, 'Kenny and Sam' for games I'm watching
 const pairing = (g) => (isPlayer(g) ? `You vs ${first(other(g, meId()))}` : `${first(g.players[0])} and ${first(g.players[1])}`);
-const toMove = (g) => (g.moves.length % 2 === 0 ? g.first : second(g));
+// The rules' player 1 is whoever moves first in this game; player 2 the other
+const playerId = (g, no) => (no === 1 ? g.first : second(g));
+const playerNo = (g, id) => (id === g.first ? 1 : isPlayer(g, id) ? 2 : 0);
+const toMove = (g) => (g.kind === 'pool' ? playerId(g, poolNow(g).next) : g.moves.length % 2 === 0 ? g.first : second(g));
 const newId = () => Math.random().toString(36).slice(2) + Date.now().toString(36);
 const chatName = (id) => (id === 'trip' ? 'Everyone' : state.chats.find((c) => c.id === id)?.name || 'a subgroup');
 export const gameName = (g) => NAMES[g?.kind] || 'Game';
+
+// Pool: the table as it stands (the server's result for the newest shot), my unsent shot included
+const poolCache = new Map();
+export function poolNow(g) {
+  const key = `${g.moves.length}:${g.moves[g.moves.length - 1]?.m?.r?.h || ''}:${g.pending?.clientId || ''}`;
+  const hit = poolCache.get(g.id);
+  if (hit?.key === key) return hit.s;
+  let s = pool.current(g.moves.map((m) => m.m), g.id);
+  if (g.pending && g.status === 'active') {
+    const shot = pool.parse(g.pending.m);
+    if (shot && pool.legal(s, shot)) s = pool.play(s, shot);
+  }
+  poolCache.set(g.id, { key, s });
+  return s;
+}
 
 // The board as it stands, my unsent move included
 export function boardOf(g) {
@@ -37,18 +58,28 @@ export function statusText(g) {
   if (g.status === 'declined') return p1 === meId() ? `${first(p2)} said no this time` : 'Not played';
   if (g.status === 'cancelled') return 'Challenge taken back';
   if (g.status === 'active') {
-    if (g.pending) return 'Sending your move…';
+    if (g.pending) return g.kind === 'pool' ? 'Sending your shot…' : 'Sending your move…';
     const t = toMove(g);
+    if (g.kind === 'pool' && t === meId() && poolNow(g).hand) return 'Your turn: ball in hand';
     return t === meId() ? 'Your turn' : `${first(t)}’s turn`;
   }
   if (g.result === 'draw') return 'A draw';
   if (g.result === 'resign') { const loser = other(g, g.winner); return loser === meId() ? `You resigned. ${first(g.winner)} won` : `${first(loser)} resigned. ${who(g.winner)} won`; }
+  if (g.kind === 'pool') {
+    const why = poolNow(g).why, loser = other(g, g.winner);
+    if (why === 'eight') return g.winner === meId() ? 'You potted the 8 and won' : `${first(g.winner)} potted the 8 and won`;
+    if (why === 'eight-early' || why === 'eight-foul') {
+      const what = why === 'eight-early' ? 'potted the 8 too early' : 'fouled on the 8';
+      return loser === meId() ? `You ${what}. ${first(g.winner)} won` : `${first(loser)} ${what}. ${who(g.winner)} won`;
+    }
+  }
   return g.winner === meId() ? 'You won' : `${first(g.winner)} won`;
 }
 const tone = (g) => (myTurn(g) || (g.status === 'invited' && g.players[1] === meId()) ? 'go' : g.status === 'over' ? (g.winner === meId() ? 'won' : 'done') : '');
 
 // ---------- the board ----------
 function boardHtml(g, { mini = false, drop = -1 } = {}) {
+  if (g.kind === 'pool') return miniTable(poolNow(g)); // the full table is a canvas (poolview.js)
   const s = boardOf(g);
   const win = new Set(s.line);
   const can = !mini && myTurn(g) && !c4.over(s);
@@ -74,6 +105,12 @@ function playerHtml(g, id) {
   const u = userById(id);
   const turn = g.status === 'active' && toMove(g) === id;
   const won = g.status === 'over' && g.winner === id;
+  if (g.kind === 'pool') { // their group (solids or stripes) and how many they have left
+    const s = poolNow(g), no = playerNo(g, id), grp = pool.groupOf(s, no);
+    const left = grp ? pool.left(s, grp).length : 0;
+    const tag = won ? 'Won' : !grp ? 'Open table' : left ? `${left} left` : 'On the 8';
+    return `<div class="g-player${turn ? ' turn' : ''}${won ? ' won' : ''}"><span class="pool-chip ${grp ? groupName(grp) : 'open'}" title="${grp ? groupName(grp) : 'Open table'}"></span>${avatar(u)}<b>${esc(who(id))}</b><span class="g-tag">${tag}</span></div>`;
+  }
   return `<div class="g-player${turn ? ' turn' : ''}${won ? ' won' : ''}"><span class="disc ${pieceOf(g, id)}"></span>${avatar(u)}<b>${esc(who(id))}</b>${turn ? '<span class="g-tag">To play</span>' : won ? '<span class="g-tag">Won</span>' : ''}</div>`;
 }
 
@@ -94,7 +131,7 @@ function actionsHtml(g) {
 }
 
 // ---------- the game sheet ----------
-let sheet = null, sheetId = null, shownMoves = -1;
+let sheet = null, sheetId = null, shownMoves = -1, poolView = null;
 export function openGame(id) {
   const g = state.games.get(+id);
   if (!g) { // older than the list the app keeps: ask for it
@@ -103,7 +140,7 @@ export function openGame(id) {
   }
   if (sheet && !sheet.closed) sheet.close();
   sheetId = g.id; shownMoves = -1;
-  sheet = openSheet({ className: 'game-sheet', onClose: () => { sheet = null; sheetId = null; syncView(); } });
+  sheet = openSheet({ className: `game-sheet${g.kind === 'pool' ? ' pool' : ''}`, onClose: () => { poolView?.destroy(); poolView = null; sheet = null; sheetId = null; syncView(); } });
   sheet.body.addEventListener('click', onSheetClick);
   sheet.body.addEventListener('keydown', onBoardKey);
   renderSheet();
@@ -112,9 +149,53 @@ export function openGame(id) {
   if (focus && matchMedia('(pointer: fine)').matches) focus.focus({ preventScroll: true });
 }
 
+function sideHtml(g) {
+  const watching = !isPlayer(g);
+  return `<div class="g-players">${playerHtml(g, g.first)}${playerHtml(g, second(g))}</div>
+        <p class="g-status ${tone(g)}" role="status" aria-live="polite">${esc(statusText(g))}${watching && g.status === 'active' ? ' <span class="g-live">Live</span>' : ''}</p>
+        ${watching ? '<p class="help">You’re watching. Only the two players can move.</p>' : g.status === 'active' && !myTurn(g) && !g.pending ? '<p class="help">You’ll get a notification when it’s your turn, if you leave this screen.</p>' : ''}
+        <div class="g-actions">${actionsHtml(g)}</div>`;
+}
+
+// Pool keeps its canvas between updates (a shot may be playing back); only the words around it change
+function renderPool(g) {
+  const watching = !isPlayer(g);
+  sheet.setHead(`<div class="grow"><h2>${esc(gameName(g))}</h2><div class="sub">${esc(first(g.players[0]))} and ${esc(first(g.players[1]))}, in ${esc(chatName(g.chat))}${watching ? ' · watching' : ''}</div></div>`);
+  if (!poolView || poolView.gameId !== g.id) {
+    poolView?.destroy();
+    sheet.body.innerHTML = `<div class="game-wrap pool"><div class="game-side"></div><div class="game-board pool-board"></div></div>`;
+    poolView = createPoolView(sheet.body.querySelector('.pool-board'), {
+      onShoot: (shot) => {
+        const cur = state.games.get(g.id);
+        if (cur) op('game.move', { id: cur.id, seq: cur.moves.length, move: shot, clientId: newId() });
+      },
+      onMismatch: reportMismatch,
+      name: (no) => who(playerId(g, no)),
+      mine: (no) => playerId(g, no) === meId(),
+    });
+    poolView.gameId = g.id;
+  }
+  sheet.body.querySelector('.game-side').innerHTML = sideHtml(g);
+  poolView.update(g, { me: playerNo(g, meId()), myTurn: myTurn(g) });
+}
+
+// A line in the developer console's App errors, like the app's own error reports (up to 10 a session)
+let logged = 0;
+export function clientLog(msg, where) {
+  if (logged++ >= 10 || !navigator.onLine) return;
+  fetch('/api/clientlog', {
+    method: 'POST', credentials: 'same-origin', keepalive: true, headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ msg: String(msg).slice(0, 400), where, build: document.querySelector('meta[name=tabi-build]')?.content, screen: `${innerWidth}×${innerHeight} ${location.hash || '#map'}` }),
+  }).catch(() => {});
+}
+// TA-30: this phone's replay of a shot ended differently from the server's. The table already shows the
+// server's result; this puts the difference in the developer console.
+const reportMismatch = ({ game, shot, phone, server }) => clientLog(`Pool shot replay mismatch: game ${game} shot ${shot}: phone ${phone}, server ${server}`, 'poolview.js');
+
 function renderSheet() {
   const g = state.games.get(sheetId);
   if (!sheet || !g) return;
+  if (g.kind === 'pool') return renderPool(g);
   const n = g.moves.length + (g.pending ? 1 : 0);
   const s = boardOf(g);
   const drop = shownMoves >= 0 && n === shownMoves + 1 ? s.last : -1; // animate only the newest piece, not a whole resync
@@ -122,19 +203,14 @@ function renderSheet() {
   const watching = !isPlayer(g);
   sheet.setHead(`<div class="grow"><h2>${esc(gameName(g))}</h2><div class="sub">${esc(first(g.players[0]))} and ${esc(first(g.players[1]))}, in ${esc(chatName(g.chat))}${watching ? ' · watching' : ''}</div></div>`);
   sheet.body.innerHTML = `<div class="game-wrap">
-      <div class="game-side">
-        <div class="g-players">${playerHtml(g, g.first)}${playerHtml(g, second(g))}</div>
-        <p class="g-status ${tone(g)}" role="status" aria-live="polite">${esc(statusText(g))}${watching && g.status === 'active' ? ' <span class="g-live">Live</span>' : ''}</p>
-        ${watching ? '<p class="help">You’re watching. Only the two players can move.</p>' : g.status === 'active' && !myTurn(g) && !g.pending ? '<p class="help">You’ll get a notification when it’s your turn, if you leave this screen.</p>' : ''}
-        <div class="g-actions">${actionsHtml(g)}</div>
-      </div>
+      <div class="game-side">${sideHtml(g)}</div>
       <div class="game-board">${boardHtml(g, { drop })}</div>
     </div>`;
 }
 
 function move(col) {
   const g = state.games.get(sheetId);
-  if (!g || !myTurn(g)) return;
+  if (!g || g.kind !== 'c4' || !myTurn(g)) return;
   if (!c4.legal(boardOf(g), col)) return;
   op('game.move', { id: g.id, seq: g.moves.length, move: col, clientId: newId() });
 }
@@ -227,14 +303,15 @@ function renderLobby() {
   const online = new Set(state.online || []);
   lobby.body.innerHTML = `
     <section class="g-new">
-      ${picking ? `<h3>Who do you want to play?</h3>
+      ${picking ? `<h3>Who do you want to play ${picking === 'pool' ? 'pool' : 'Connect 4'} with?</h3>
         ${others.length ? `<div class="g-pick">${others.map((u) => `<button class="g-pick-btn" data-vs="${u.id}">${avatar(u)}<span class="grow">${esc(u.name)}</span>${online.has(u.id) ? '<span class="tag">Online</span>' : ''}</button>`).join('')}</div>` : '<p class="help">Nobody else is in this chat yet.</p>'}
         <button class="btn" data-pick-cancel>Cancel</button>`
-      : `<button class="btn primary block" data-pick ${others.length ? '' : 'disabled'}>${icon('game')}Challenge someone to Connect 4</button>`}
+      : `<h3>Challenge someone to</h3><div class="g-kinds">${Object.entries(NAMES).map(([k, n]) => `<button class="btn primary" data-pick="${k}" ${others.length ? '' : 'disabled'}>${icon('game')}${n}</button>`).join('')}</div>`}
     </section>
     ${groups.filter(([, gs]) => gs.length).map(([title, gs]) => `<section class="g-sec"><h3>${title}</h3>${gs.map(rowHtml).join('')}</section>`).join('')}
     ${results.length ? `<section class="g-sec"><h3>Recent results</h3><ul class="g-results">${results.map((g) => `<li><button data-open="${g.id}"><span class="grow">${esc(resultLine(g))}</span><time>${esc(ago(g.endedAt || g.updatedAt))}</time></button></li>`).join('')}</ul></section>` : ''}
-    ${!list.length && !picking ? '<p class="help g-empty">No games here yet. Challenge someone, and everyone in this chat can watch.</p>' : ''}`;
+    ${!list.length && !picking ? '<p class="help g-empty">No games here yet. Challenge someone, and everyone in this chat can watch.</p>' : ''}
+    ${picking ? '' : '<p class="g-check"><button class="btn ghost small" data-pool-check>Check pool on this phone</button></p>'}`;
 }
 function resultLine(g) {
   const [a, b] = g.players;
@@ -243,10 +320,12 @@ function resultLine(g) {
   return `${who(g.winner)} beat ${loser === meId() ? 'you' : first(loser)}${g.result === 'resign' ? ' (resigned)' : ''}`;
 }
 async function onLobbyClick(e) {
-  if (e.target.closest('[data-pick]')) { picking = true; return renderLobby(); }
+  const pick = e.target.closest('[data-pick]');
+  if (pick) { picking = pick.dataset.pick || 'c4'; return renderLobby(); }
   if (e.target.closest('[data-pick-cancel]')) { picking = false; return renderLobby(); }
+  if (e.target.closest('[data-pool-check]')) return (await import('./poolcheck.js')).openPoolCheck();
   const vs = e.target.closest('[data-vs]');
-  if (vs) { lobby.close(); return challenge(+vs.dataset.vs, lobbyChat); }
+  if (vs) { const kind = picking || 'c4'; lobby.close(); return challenge(+vs.dataset.vs, lobbyChat, kind); }
   const o = e.target.closest('[data-open]');
   if (o) openGame(+o.dataset.open);
 }

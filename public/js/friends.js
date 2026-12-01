@@ -143,8 +143,8 @@ async function renderFriend() {
 
     <section class="friend-section">
       <h3>${icon('game', 'small')} Play</h3>
-      <p class="help">A game in the trip chat, so everyone can watch.</p>
-      <button class="btn block" data-play>${icon('game')}Challenge ${esc(u.name.split(' ')[0])} to Connect 4</button>
+      <p class="help">Challenge ${esc(u.name.split(' ')[0])} to a game in the trip chat, so everyone can watch.</p>
+      <div class="friend-play"><button class="btn" data-play="c4">${icon('game')}Connect 4</button><button class="btn" data-play="pool">${icon('game')}Pool</button></div>
     </section>`;
 
   const b = friendSheet.body;
@@ -154,7 +154,7 @@ async function renderFriend() {
   bindReactionRow(b, u);
   b.querySelector('[data-itin]').onclick = () => { friendSheet.close(); emit('itin-person', u.id); emit('go', 'itinerary'); };
   b.querySelector('[data-money]').onclick = () => { friendSheet.close(); emit('money-with', u.id); emit('go', 'money'); };
-  b.querySelector('[data-play]').onclick = async () => { friendSheet.close(); (await import('./games.js')).challenge(u.id, 'trip'); };
+  b.querySelectorAll('[data-play]').forEach((btn) => { btn.onclick = async () => { friendSheet.close(); (await import('./games.js')).challenge(u.id, 'trip', btn.dataset.play); }; });
   b.querySelector('[data-settle]')?.addEventListener('click', async () => {
     const { openPayment } = await import('./money.js');
     const me = state.me.id;

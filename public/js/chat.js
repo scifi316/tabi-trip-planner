@@ -261,7 +261,7 @@ function renderList() {
   const total = state.chats.reduce((a, c) => a + (c.unread || 0), 0);
   const myGames = waitingOnMe();
   r.querySelector('[data-head]').innerHTML = `${meButton()}<div class="grow"><h1>Chat</h1><div class="sub">${total ? `${total} unread` : state.conn === 'online' ? 'Everyone on the trip, and your subgroups' : 'Offline. Messages send when you reconnect'}</div></div>
-    <button class="icon-btn games-btn" data-games-all aria-label="Games${myGames ? `: ${myGames} waiting for you` : ''}" data-tip="Games: Connect 4 with anyone on the trip">${icon('game')}${myGames ? `<span class="games-badge num">${myGames}</span>` : ''}</button>`;
+    <button class="icon-btn games-btn" data-games-all aria-label="Games${myGames ? `: ${myGames} waiting for you` : ''}" data-tip="Games: Connect 4 and pool with anyone on the trip">${icon('game')}${myGames ? `<span class="games-badge num">${myGames}</span>` : ''}</button>`;
   r.querySelector('[data-games-all]').onclick = () => openLobby('trip');
   const list = [...state.chats].sort((a, b) => (a.id === 'trip' ? -1 : b.id === 'trip' ? 1 : (b.last?.at || 0) - (a.last?.at || 0)));
   r.querySelector('[data-list]').innerHTML = list.length ? list.map((c) => {

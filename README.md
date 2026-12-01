@@ -91,6 +91,10 @@ A private, self-hosted web app for a group of friends travelling together: a sha
 - [x] **Connect 4** (1.8.15, Pre 1.9), played inside a chat: challenge someone from the chat's games button or their friend card, and everyone in that chat can watch live. Only the two players move.
   - The server checks every move with the same rules module the app runs (`public/js/games/`), so nobody can play out of turn or on an out-of-date board; a move resent after a dropped connection lands once.
   - Each game has a card in its chat; the games list shows your turn, games being played, and recent results. Rematch, and the other player goes first.
+- [x] **Pool** (1.8.17, Pre 1.9): 8-ball, challenged and watched in a chat the same way as Connect 4. Everyone in the chat sees each shot play out.
+  - Drag on the table to aim, set the power and tap Shoot; dragging never shoots. Fouls (cue ball potted, no ball hit, wrong ball first, no cushion after the hit) give the other player ball in hand.
+  - The physics uses whole numbers only, so every phone and the server get the same result. The server's result is the one that counts: a phone that replays a shot differently switches to it and reports it under App errors in the developer console.
+  - Games → **Check pool on this phone** replays a recorded game and shows a hash, so testers can confirm their phone matches.
 - [x] Always-on sharing through the free **OwnTracks** app (built-in endpoint). Friends also show up inside OwnTracks.
   - Settings shows what Tabi last heard from OwnTracks for you:
     - **Working**, with the time, battery and accuracy
@@ -189,7 +193,6 @@ Updates never touch your data: the database stays on the server's disk outside t
 
 Ideas, roughly in priority order:
 
-- [ ] **Games**: Connect 4 and pool against each other, with spectators. Feasible too (pool needs deterministic physics); see [docs/FEASIBILITY.md](docs/FEASIBILITY.md).
 - [ ] **Notification digests**: a quieter mode that bundles plan changes into one notification a day.
 - [ ] **Show balances in each person's home currency** (USD, EUR and so on) alongside yen, using the converter's saved home currency.
 - [ ] **Better receipt reading**: try a cloud OCR option for faded thermal receipts, and recognise the tax-rate markers on Japanese receipts (※ and 軽 for the 8% rate) to split tax exactly.
@@ -245,7 +248,8 @@ public/            No-build PWA (plain ES modules)
   js/emoji.js      Custom emojis: editor and picker
   js/chat.js       Group chat: list, conversation, photos, KLIPY GIFs, mentions
   js/games.js      Games: the board, the games list for a chat, cards in the chat
-  js/games/        Game rules shared with the server (connect4.js)
+  js/games/        Game rules shared with the server (connect4.js, pool.js) and the recorded pool game (pool-shots.js)
+  js/poolview.js   Pool table: drawing, aiming, ball in hand, shots playing back;  js/poolcheck.js  Check pool on this phone
   js/android.js    The Android app: download, connect, admin upload
 android/           Tabi for Android (Kotlin): full-screen Tabi plus background location; see docs/ANDROID.md
 .github/workflows/android.yml  Builds the APK on GitHub
@@ -257,6 +261,7 @@ docs/HOSTING.md    Domain, private link, DigitalOcean, home backup, failover run
 docs/ANDROID.md    The Android app: installing, signing, publishing updates
 docs/DEVELOPMENT.md  The dev stack: production's setup on your computer, for trying pull requests
 dev/               The dev stack's scripts (stand-ins for Cloudflare and R2, demo trip, failover drill)
+dev/pool-shots.mjs Records the pool game the hash check replays (with dev/pool-bot.mjs, a simple player)
 docs/FEASIBILITY.md  Group chat, Connect 4 and pool: what they'd take
 ```
 
