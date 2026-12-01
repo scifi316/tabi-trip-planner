@@ -199,6 +199,16 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
   function kickUser(id) {
     for (const c of clients) if (c.user.id === id) { sendTo(c, { t: 'kicked' }); c.ws.close(); }
   }
+  // Someone's live connections, chosen by session: all but `keep` (signing out other devices), or just
+  // `only` (signing out this one). A socket only checks its cookie when it opens, so a revoked session's
+  // socket must be closed here or it keeps getting live updates and making changes (TA-42).
+  function closeSessions(userId, { keep = null, only = null, tell = true } = {}) {
+    for (const c of clients) {
+      if (c.user.id !== userId || c.sessionHash === keep || (only && c.sessionHash !== only)) continue;
+      if (tell) sendTo(c, { t: 'kicked' });
+      c.ws.close();
+    }
+  }
   function removeMember(target, by) {
     auth.revokeUser(target.id);
     db.prepare('UPDATE users SET removed_at = ?, removed_by = ?, share_location = 0, owntracks_token = NULL, is_admin = 0 WHERE id = ?').run(now(), by?.id ?? null, target.id);
@@ -813,6 +823,8 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
 
       if (p === '/api/logout' && req.method === 'POST') {
         auth.revoke(session.hash);
+        // This device's live connection ends too. Quietly: the app is signing out and reloads anyway (TA-42)
+        closeSessions(user.id, { only: session.hash, tell: false });
         addCookie(res, auth.clearCookie(req));
         return send(res, 200, { ok: true });
       }
@@ -874,7 +886,7 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
       if (p === '/api/sessions' && req.method === 'GET') return send(res, 200, { sessions: auth.list(user.id, session.hash) });
       if (p === '/api/logout-others' && req.method === 'POST') {
         auth.revokeUser(user.id, session.hash);
-        for (const c of clients) if (c.user.id === user.id && c.sessionHash !== session.hash) { c.ws.send('{"t":"kicked"}'); c.ws.close(); }
+        closeSessions(user.id, { keep: session.hash });
         return send(res, 200, { ok: true });
       }
 
@@ -884,6 +896,7 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
         if (String(b.next || '').length < 6) return send(res, 400, { error: 'Use a password with at least 6 characters.' });
         db.prepare('UPDATE users SET pass_hash = ? WHERE id = ?').run(hashPassword(b.next), user.id);
         auth.revokeUser(user.id, session.hash); // sign out other devices
+        closeSessions(user.id, { keep: session.hash }); // and end their live connections, or they'd stay connected (TA-42)
         return send(res, 200, { ok: true });
       }
 
@@ -1361,6 +1374,8 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
         let msg;
         try { msg = JSON.parse(raw); } catch { return; }
         if (msg.t === 'ping') return ws.send('{"t":"pong"}');
+        // Signed out since this socket opened (password changed, signed out elsewhere, expired): it can't act any more (TA-42)
+        if (!auth.alive(client.sessionHash)) { sendTo(client, { t: 'kicked' }); return ws.close(); }
         if (msg.t === 'vis') { client.visible = !!msg.v; return; } // is the app on screen? (decides push vs. in-app only)
         if (msg.t === 'chatview') { client.chatOpen = typeof msg.chat === 'string' ? msg.chat.slice(0, 80) : null; return; } // which chat is open (no notifications for it)
         if (msg.t === 'device') { // Ready for Japan: this phone's own checks (home screen, notifications, offline maps)
@@ -1391,6 +1406,8 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
   const heartbeat = setInterval(() => {
     for (const c of clients) {
       if (!c.alive) { c.ws.terminate(); clients.delete(c); continue; }
+      // A session that ended however it ended stops getting live updates within a beat (TA-42)
+      if (!auth.alive(c.sessionHash)) { sendTo(c, { t: 'kicked' }); c.ws.close(); continue; }
       c.alive = false;
       try { c.ws.ping(); } catch { /* ignore */ }
     }
