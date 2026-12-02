@@ -439,6 +439,7 @@ export function openDb(dataDir) {
   add('chat_messages', 'meetup_id', 'TEXT'); // a meet-up's card in the chat (TA-38)
   add('chat_messages', 'game_id', 'INTEGER'); // a game's card in the chat (kind 'game')
   add('games', 'rules', 'INTEGER'); // pool's physics: 2 (spin) for games started from 1.8.22; empty is 1
+  add('games', 'course', 'TEXT');   // mini golf's holes, a JSON list (2.1.0); empty is the 2.0 course's six
   restoreFormerMembers(db);
   fixColors(db);
   return db;

@@ -38,7 +38,7 @@ export const state = {
   stays: [], // where the group sleeps
   legs: [], // flights, trains, buses and ferries between stays (TA-37)
   meetups: [], // meet-up pins I'm in (TA-38)
-  solo: {}, // one-player games' trip leaderboards (1.10): { temari: [{ userId, best, level, at, plays }] }
+  solo: {}, // one-player games' trip leaderboards (1.10): { temari: [{ userId, best, level, at, plays }], golf (2.1.0): best is strokes against par, level the holes }
   chats: [], // [{ id, name, members, readId, unread, last }]
   chatMsgs: {}, // chat id -> { list: [messages, oldest first], more }
   chatViewing: null, // the chat open on screen (set by chat.js)
@@ -433,11 +433,13 @@ function applyLocal(name, d) {
       return;
     }
     case 'solo.score': { // my best shows on the leaderboard straight away, even offline
+      if (!Number.isInteger(d.score)) return;
+      const low = d.game === 'golf'; // mini golf: strokes against par, lower is better (2.1.0)
       const list = (state.solo[d.game] || []).slice();
       const i = list.findIndex((r) => r.userId === meId);
       if (i < 0) list.push({ userId: meId, best: d.score, level: d.level, at: now, plays: 1 });
-      else list[i] = { ...list[i], plays: (list[i].plays || 0) + 1, ...(d.score > list[i].best ? { best: d.score, level: d.level, at: now } : {}) };
-      list.sort((a, b) => b.best - a.best || a.at - b.at);
+      else list[i] = { ...list[i], plays: (list[i].plays || 0) + 1, ...((low ? d.score < list[i].best : d.score > list[i].best) ? { best: d.score, level: d.level, at: now } : {}) };
+      list.sort((a, b) => (low ? a.best - b.best : b.best - a.best) || a.at - b.at);
       state.solo = { ...state.solo, [d.game]: list };
       emit('solo', { game: d.game, local: true });
       persistSoon();

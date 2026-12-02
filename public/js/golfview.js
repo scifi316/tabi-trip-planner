@@ -1,6 +1,7 @@
 // Mini golf on screen (2.1): the hole on a canvas, the slingshot putt, playing back each putt, the
 // other player's aim as it happens, and the small picture for the games list and chat cards.
-// The rules are in games/golf.js.
+// The rules are in games/golf.js. 2.1.0: each game's own holes, one player on your own, and height
+// lines on the hills, dips and slopes, with a short key under the course.
 //
 // Putting: put a finger anywhere on the course and drag back, away from where you want the ball to
 // go; the further you pull, the harder the putt. Let go to putt; let go near where you started to
@@ -12,17 +13,18 @@ export const BALL_COLOURS = ['#ffffff', '#ffc531']; // player 1, player 2
 const PULL_FULL = 0.36;   // dragging this share of the course's height is full power
 const MIN_POWER = 3;      // less than this is a cancel
 
-export function createGolfView(root, { onShoot, onAim, name = (p) => `Player ${p}`, mine = () => false } = {}) {
+export function createGolfView(root, { onShoot, onAim, onSettle, name = (p) => `Player ${p}`, mine = () => false } = {}) {
   root.innerHTML = `
     <div class="golf-hole" data-hole aria-live="polite"></div>
     <div class="golf-stage">
       <canvas class="golf-canvas" tabindex="0" aria-label="Mini golf course. Drag back from anywhere and let go to putt. Keyboard: left and right aim, up and down set the power, Space putts."></canvas>
       <div class="golf-banner" data-banner hidden></div>
     </div>
+    <p class="golf-key" data-key hidden></p>
     <p class="golf-help help" data-help></p>`;
   const canvas = root.querySelector('canvas'), ctx = canvas.getContext('2d');
   const stage = root.querySelector('.golf-stage'), banner = root.querySelector('[data-banner]');
-  const holeEl = root.querySelector('[data-hole]'), helpEl = root.querySelector('[data-help]');
+  const holeEl = root.querySelector('[data-hole]'), helpEl = root.querySelector('[data-help]'), keyEl = root.querySelector('[data-key]');
   const reduce = matchMedia('(prefers-reduced-motion: reduce)');
   let g = null, info = { me: 0, myTurn: false };
   let s = G.newGame(), shown = -1;   // the game as drawn, and how many putts that is
@@ -30,31 +32,37 @@ export function createGolfView(root, { onShoot, onAim, name = (p) => `Player ${p
   let drag = null, aimA = -Math.PI / 2, power = 0, keyAim = false;
   let remote = null;                 // the other player's aim: { n, a, p, at }
   let lay = null, bg = null, bannerTimer = 0;
+  // The game's holes and how many play it: from the game (a game from before 2.1.0 has no course: the 2.0 six)
+  const stateOf = (moves) => G.current(moves, g?.course || G.CLASSIC, g?.players?.length === 1 ? 1 : 2);
+  const balls = () => s.at.map((_, i) => i + 1);
 
   // ---------- size ----------
   function measure() {
     const w = Math.max(160, root.clientWidth || 300); // the board's width (the stage shrinks to the canvas)
     const vh = window.visualViewport?.height || innerHeight;
     const wide = matchMedia('(min-width: 640px) and (orientation: landscape)').matches;
-    const hAvail = Math.max(240, vh - (wide ? 215 : 340)); // wide: the players sit beside the course
+    const key = G.sloped(G.holeOf(s)) ? (wide ? 24 : 38) : 0;      // room for the key under a hole with slopes
+    const hAvail = Math.max(240, vh - (wide ? 215 : 340) - key); // wide: the players sit beside the course
     const cw = Math.floor(Math.min(w, (hAvail * G.W) / G.H, 460));
     const dpr = Math.min(3, window.devicePixelRatio || 1);
-    if (lay && lay.cw === cw && lay.dpr === dpr && lay.hole === s.hole) return;
-    lay = { cw, ch: Math.round((cw * G.H) / G.W), dpr, k: cw / G.W, hole: s.hole };
+    const hole = `${s.hole}:${s.course[s.hole]}`;
+    if (lay && lay.cw === cw && lay.dpr === dpr && lay.hole === hole) return;
+    lay = { cw, ch: Math.round((cw * G.H) / G.W), dpr, k: cw / G.W, hole };
     canvas.width = Math.round(lay.cw * dpr); canvas.height = Math.round(lay.ch * dpr);
     canvas.style.width = `${lay.cw}px`; canvas.style.height = `${lay.ch}px`;
     paintHole();
     draw();
   }
-  // The green, walls, sand and cup: drawn once per hole and size
+  // The green, slopes, walls, sand and cup: drawn once per hole and size
   function paintHole() {
-    const hole = G.HOLES[s.hole];
+    const hole = G.holeOf(s);
     bg = document.createElement('canvas');
     bg.width = canvas.width; bg.height = canvas.height;
     const c = bg.getContext('2d'), k = lay.k * lay.dpr;
     c.setTransform(k, 0, 0, k, 0, 0);
     // Mown stripes
     for (let i = 0; i * 8 * G.S < G.H; i++) { c.fillStyle = i % 2 ? '#3f9a4b' : '#46a553'; c.fillRect(0, i * 8 * G.S, G.W, 8 * G.S); }
+    paintSlopes(c, hole);
     for (const [x0, y0, x1, y1] of hole.sand) {
       c.fillStyle = '#e8d6a4'; roundRect(c, x0, y0, x1 - x0, y1 - y0, 3 * G.S); c.fill();
       c.fillStyle = 'rgba(150, 120, 60, .25)';
@@ -76,6 +84,65 @@ export function createGolfView(root, { onShoot, onAim, name = (p) => `Player ${p
     c.fillStyle = '#111'; c.beginPath(); c.arc(cx, cy, G.CUP * 0.92, 0, TAU); c.fill();
     c.strokeStyle = 'rgba(255, 255, 255, .7)'; c.lineWidth = 0.2 * G.S; c.beginPath(); c.arc(cx, cy, G.CUP * 0.92, 0, TAU); c.stroke();
   }
+  // Height lines (2.1.0). A hill: light in the middle, with rings at even heights (closer together where
+  // it's steeper) and ticks pointing downhill. A dip: the same, dark in the middle. A tilted part of the
+  // green: lighter at the top, lines across it at even heights, and arrows pointing downhill.
+  function paintSlopes(c, hole) {
+    for (const h of hole.hills) {
+      const dip = h.k < 0, strength = Math.min(1, Math.abs(h.k) / 1600);
+      const grad = c.createRadialGradient(h.x, h.y, 0, h.x, h.y, h.r);
+      grad.addColorStop(0, dip ? `rgba(0, 40, 10, ${0.42 * strength})` : `rgba(255, 255, 225, ${0.38 * strength})`);
+      grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      c.fillStyle = grad; c.beginPath(); c.arc(h.x, h.y, h.r, 0, TAU); c.fill();
+      const rings = Math.max(3, Math.min(6, Math.round(Math.abs(h.k) / 350)));
+      c.strokeStyle = dip ? 'rgba(10, 45, 15, .55)' : 'rgba(255, 255, 255, .6)';
+      c.lineWidth = 0.2 * G.S;
+      for (let j = 1; j <= rings; j++) {
+        // Height j/(rings+1) of the top: (1 - d²/r²)² = z, so d = r√(1 - √z)
+        const d = h.r * Math.sqrt(1 - Math.sqrt(j / (rings + 1)));
+        c.beginPath(); c.arc(h.x, h.y, d, 0, TAU); c.stroke();
+        if (j === 1 || j === rings) continue;
+        for (let a = 0; a < 8; a++) { // ticks downhill: out from a hill, in towards the bottom of a dip
+          const t = (a / 8) * TAU + (j % 2) * (TAU / 16), ux = Math.cos(t), uy = Math.sin(t), out = dip ? -0.9 * G.S : 0.9 * G.S;
+          c.beginPath(); c.moveTo(h.x + ux * d, h.y + uy * d); c.lineTo(h.x + ux * (d + out), h.y + uy * (d + out)); c.stroke();
+        }
+      }
+    }
+    for (const t of hole.tilts) {
+      const len = Math.hypot(t.ax, t.ay), ux = t.ax / len, uy = t.ay / len; // downhill
+      const cx = (t.x0 + t.x1) / 2, cy = (t.y0 + t.y1) / 2, half = Math.hypot(t.x1 - t.x0, t.y1 - t.y0) / 2;
+      c.save();
+      c.beginPath(); c.rect(t.x0, t.y0, t.x1 - t.x0, t.y1 - t.y0); c.clip();
+      const grad = c.createLinearGradient(cx - ux * half, cy - uy * half, cx + ux * half, cy + uy * half);
+      grad.addColorStop(0, 'rgba(255, 255, 225, .2)'); grad.addColorStop(1, 'rgba(0, 40, 10, .22)');
+      c.fillStyle = grad; c.fillRect(t.x0, t.y0, t.x1 - t.x0, t.y1 - t.y0);
+      // Lines across the slope at even heights: closer together for a steeper slope
+      const gap = Math.max(3, Math.min(9, 2400 / len)) * G.S;
+      c.strokeStyle = 'rgba(255, 255, 255, .4)'; c.lineWidth = 0.2 * G.S;
+      for (let o = -half; o <= half; o += gap) {
+        const px = cx + ux * o, py = cy + uy * o;
+        c.beginPath(); c.moveTo(px - uy * half, py + ux * half); c.lineTo(px + uy * half, py - ux * half); c.stroke();
+      }
+      // Arrows downhill
+      c.strokeStyle = 'rgba(255, 255, 255, .7)'; c.lineWidth = 0.35 * G.S; c.lineCap = 'round'; c.lineJoin = 'round';
+      const step = 13 * G.S, a = 1.6 * G.S;
+      for (let x = t.x0 + step / 2; x < t.x1; x += step) for (let y = t.y0 + step / 2; y < t.y1; y += step) {
+        if (G.blocked(hole, x, y)) continue;
+        c.beginPath();
+        c.moveTo(x - ux * a - uy * a, y - uy * a + ux * a); c.lineTo(x, y); c.lineTo(x - ux * a + uy * a, y - uy * a - ux * a);
+        c.moveTo(x - ux * a * 2.2, y - uy * a * 2.2); c.lineTo(x, y);
+        c.stroke();
+      }
+      c.restore();
+    }
+  }
+  // The key under a hole with slopes: only what this hole has
+  function keyText(hole) {
+    const hill = hole.hills.some((h) => h.k > 0), dip = hole.hills.some((h) => h.k < 0), tilt = hole.tilts.length > 0;
+    return [hill && '<span><i class="golf-key-hill"></i>Light rings: a hill. The ball rolls off it.</span>',
+      dip && '<span><i class="golf-key-dip"></i>Dark rings: a dip. The ball rolls into it.</span>',
+      tilt && '<span><i class="golf-key-tilt"></i>Lines and arrows: a slope. The ball curves the way the arrows point.</span>'].filter(Boolean).join('');
+  }
   function roundRect(c, x, y, w, h, r) { c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath(); }
 
   // ---------- drawing ----------
@@ -87,9 +154,9 @@ export function createGolfView(root, { onShoot, onAim, name = (p) => `Player ${p
     c.setTransform(1, 0, 0, 1, 0, 0);
     if (bg) c.drawImage(bg, 0, 0);
     c.setTransform(k, 0, 0, k, 0, 0);
-    const hole = G.HOLES[s.hole];
+    const hole = G.holeOf(s);
     // The flag, unless a ball is close to the cup
-    const near = [1, 2].some((p) => { const b = ballOf(p); return b && Math.hypot(b[0] - hole.cup[0], b[1] - hole.cup[1]) < 7 * G.S; });
+    const near = balls().some((p) => { const b = ballOf(p); return b && Math.hypot(b[0] - hole.cup[0], b[1] - hole.cup[1]) < 7 * G.S; });
     if (!near) {
       const [cx, cy] = hole.cup;
       c.strokeStyle = '#eee'; c.lineWidth = 0.35 * G.S; c.beginPath(); c.moveTo(cx, cy); c.lineTo(cx, cy - 9 * G.S); c.stroke();
@@ -100,7 +167,7 @@ export function createGolfView(root, { onShoot, onAim, name = (p) => `Player ${p
     if (canShoot() && (drag || keyAim) && power >= MIN_POWER) drawAim(c, s.at[turnP - 1], aimA, power, false);
     else if (!anim && remote && remote.n === shown && remote.p >= MIN_POWER && Date.now() - remote.at < 12000 && !s.done[turnP - 1]) drawAim(c, s.at[turnP - 1], remote.a, remote.p, true);
     // Balls: the one to play on top
-    for (const p of turnP === 1 ? [2, 1] : [1, 2]) {
+    for (const p of [...balls().filter((p) => p !== turnP), turnP]) {
       const b = ballOf(p);
       if (!b) continue;
       const shrink = anim && anim.p === p && anim.sinking ? Math.max(0.2, 1 - anim.sinking) : 1;
@@ -140,7 +207,9 @@ export function createGolfView(root, { onShoot, onAim, name = (p) => `Player ${p
     const tick = (t) => {
       raf = 0;
       if (destroyed || !anim) return;
-      const i = Math.min(r.frames.length / 2 - 1, Math.floor(((t - anim.start) / 1000) * 60));
+      // The first frame's time can be a moment before the putt started (2.1.0): never a frame before the first,
+      // which has no position, threw while drawing, and left the putt stuck so nobody could putt next
+      const i = Math.max(0, Math.min(r.frames.length / 2 - 1, Math.floor(((t - anim.start) / 1000) * 60)));
       anim.pos = [r.frames[2 * i], r.frames[2 * i + 1]];
       if (i >= r.frames.length / 2 - 1) {
         if (anim.sunk && anim.sinking < 1) { anim.sinking = Math.min(1, anim.sinking + 0.12); draw(); raf = requestAnimationFrame(tick); return; }
@@ -160,10 +229,11 @@ export function createGolfView(root, { onShoot, onAim, name = (p) => `Player ${p
     else if (announce && next.last?.picked) say(`${name(lastP)}: picked up after ${G.MAX_STROKES}`, 1300);
     words();
     draw();
+    onSettle?.(s);
   }
-  const holeTitle = (t) => `Hole ${t.hole + 1}: ${G.HOLES[t.hole].name}, par ${G.HOLES[t.hole].par}`;
+  const holeTitle = (t) => `Hole ${t.hole + 1}: ${G.holeOf(t).name}, par ${G.holeOf(t).par}`;
   function sunkText(l) {
-    const par = G.HOLES[l.hole].par, d = l.strokes - par;
+    const par = G.holeOf(s, l.hole).par, d = l.strokes - par;
     const word = l.strokes === 1 ? 'Hole in one!' : d <= -2 ? 'Eagle!' : d === -1 ? 'Birdie!' : d === 0 ? 'Par' : d === 1 ? 'Bogey' : `${l.strokes} strokes`;
     return `${name(l.p)}: ${word}`;
   }
@@ -172,8 +242,11 @@ export function createGolfView(root, { onShoot, onAim, name = (p) => `Player ${p
     clearTimeout(bannerTimer); bannerTimer = setTimeout(() => { banner.hidden = true; }, ms);
   }
   function words() {
-    const hole = G.HOLES[s.hole];
-    holeEl.innerHTML = `<b>Hole ${s.hole + 1} of ${G.HOLES.length}</b><span>${hole.name} · par ${hole.par}</span>`;
+    const hole = G.holeOf(s);
+    holeEl.innerHTML = `<b>Hole ${s.hole + 1} of ${s.course.length}</b><span>${hole.name} · par ${hole.par}</span>`;
+    const key = G.sloped(hole) ? keyText(hole) : '';
+    if (keyEl.innerHTML !== key) keyEl.innerHTML = key;
+    keyEl.hidden = !key;
     helpEl.textContent = G.over(s) ? '' : canShoot() ? 'Drag back from anywhere, then let go to putt. Let go where you started to cancel.' : !g || g.status !== 'active' ? '' : '';
   }
 
@@ -182,7 +255,7 @@ export function createGolfView(root, { onShoot, onAim, name = (p) => `Player ${p
     g = game; info = opts;
     const all = g.moves.map((m) => m.m).concat(g.pending ? [g.pending.m] : []);
     if (shown >= 0 && all.length === shown + 1 && !anim) {
-      const prev = G.current(all.slice(0, -1)), shot = G.parse(all.at(-1));
+      const prev = stateOf(all.slice(0, -1)), shot = G.parse(all.at(-1));
       shown = all.length;
       if (shot && !G.over(prev)) { s = prev; play(prev, shot, (next) => settle(next)); words(); return; }
     }
@@ -191,7 +264,7 @@ export function createGolfView(root, { onShoot, onAim, name = (p) => `Player ${p
       cancelAnimationFrame(raf); anim = null;
       const first = shown < 0;
       shown = all.length;
-      const next = G.current(all);
+      const next = stateOf(all);
       if (first) { s = next; lay = null; measure(); } else settle(next, { announce: false });
     }
     words();
@@ -263,9 +336,13 @@ export function createGolfView(root, { onShoot, onAim, name = (p) => `Player ${p
 
 // ---------- the small picture for lists and chat cards ----------
 export function miniCourse(s) {
-  const h = G.HOLES[s.hole], f = (v) => (v / G.S).toFixed(1);
+  const h = G.holeOf(s), f = (v) => (v / G.S).toFixed(1);
+  // Hills and dips as a shaded disc with two rings; a slope as a shaded band with a line across it
+  const slopes = h.hills.map((x) => { const c = x.k < 0 ? '0,40,10' : '255,255,225', a = x.k < 0 ? 0.3 : 0.35;
+    return `<circle cx="${f(x.x)}" cy="${f(x.y)}" r="${f(x.r)}" fill="rgba(${c},${a})"/><circle cx="${f(x.x)}" cy="${f(x.y)}" r="${f(x.r * 0.6)}" fill="none" stroke="rgba(${c},.8)" stroke-width=".5"/><circle cx="${f(x.x)}" cy="${f(x.y)}" r="${f(x.r * 0.3)}" fill="none" stroke="rgba(${c},.8)" stroke-width=".5"/>`; }).join('')
+    + h.tilts.map((t) => `<rect x="${f(t.x0)}" y="${f(t.y0)}" width="${f(t.x1 - t.x0)}" height="${f(t.y1 - t.y0)}" fill="rgba(0,40,10,.16)"/>`).join('');
   const rects = h.walls.map(([x0, y0, x1, y1]) => `<rect x="${f(x0)}" y="${f(y0)}" width="${f(x1 - x0)}" height="${f(y1 - y0)}" fill="#7a4b25"/>`).join('');
   const sand = h.sand.map(([x0, y0, x1, y1]) => `<rect x="${f(x0)}" y="${f(y0)}" width="${f(x1 - x0)}" height="${f(y1 - y0)}" rx="3" fill="#e8d6a4"/>`).join('');
-  const balls = [1, 2].filter((p) => !s.done[p - 1]).map((p) => `<circle cx="${f(s.at[p - 1][0])}" cy="${f(s.at[p - 1][1])}" r="2" fill="${BALL_COLOURS[p - 1]}" stroke="rgba(0,0,0,.35)" stroke-width=".5"/>`).join('');
-  return `<svg class="golf-mini" viewBox="0 0 60 100" aria-hidden="true"><rect width="60" height="100" rx="4" fill="#43a050"/>${sand}${rects}<circle cx="${f(h.cup[0])}" cy="${f(h.cup[1])}" r="2.2" fill="#111"/>${balls}<rect x=".8" y=".8" width="58.4" height="98.4" rx="3.5" fill="none" stroke="#7a4b25" stroke-width="1.6"/></svg>`;
+  const balls = s.at.map((_, i) => i + 1).filter((p) => !s.done[p - 1]).map((p) => `<circle cx="${f(s.at[p - 1][0])}" cy="${f(s.at[p - 1][1])}" r="2" fill="${BALL_COLOURS[p - 1]}" stroke="rgba(0,0,0,.35)" stroke-width=".5"/>`).join('');
+  return `<svg class="golf-mini" viewBox="0 0 60 100" aria-hidden="true"><rect width="60" height="100" rx="4" fill="#43a050"/>${slopes}${sand}${rects}<circle cx="${f(h.cup[0])}" cy="${f(h.cup[1])}" r="2.2" fill="#111"/>${balls}<rect x=".8" y=".8" width="58.4" height="98.4" rx="3.5" fill="none" stroke="#7a4b25" stroke-width="1.6"/></svg>`;
 }

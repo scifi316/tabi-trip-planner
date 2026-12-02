@@ -1,4 +1,5 @@
 // 2.1 on the server: mini golf games. Putts checked with the shared rules, turns, the end, live aim.
+// 2.1.0: each game's 3 or 4 random holes, games from before keeping the 2.0 six, and rounds on your own.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -20,7 +21,7 @@ const people = {};
 const cookieOf = (r) => r.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
 async function phone(cookie) {
   const ws = new WebSocket(`${base.replace('http', 'ws')}/ws`, { headers: { cookie, origin: base } });
-  const p = { msgs: [], state: null, acks: new Map(), n: 0 };
+  const p = { msgs: [], state: null, acks: new Map(), n: 0, cookie };
   ws.on('message', (raw) => { const m = JSON.parse(raw); p.msgs.push(m); if (m.t === 'state') p.state = m; if (m.t === 'ack') p.acks.get(m.id)?.(m); });
   await new Promise((r, j) => { ws.once('open', r); ws.once('error', j); });
   for (let i = 0; i < 100 && !p.state; i++) await sleep(10);
@@ -52,7 +53,7 @@ after(async () => { for (const p of Object.values(people)) p.close(); await app.
 
 // The best of 72 directions × 8 powers from where the ball is: holed, or nearest the cup
 function good(s) {
-  const h = G.HOLES[s.hole], from = s.at[s.next - 1];
+  const h = G.holeOf(s), from = s.at[s.next - 1];
   let top = null;
   for (let d = 0; d < 360; d += 5) for (const p of [15, 25, 35, 45, 55, 70, 85, 100]) {
     const shot = { x: Math.round(Math.cos((d * Math.PI) / 180) * 65536), y: Math.round(Math.sin((d * Math.PI) / 180) * 65536), p };
@@ -67,6 +68,7 @@ test('mini golf: challenge, putts checked and stored, turns from the rules, play
   const r = await kenny.op('game.create', { kind: 'golf', chat: 'trip', opponent: people.Sam.id });
   assert.equal(r.ok, true, r.error);
   assert.equal(r.g.kind, 'golf');
+  assert.ok(G.validCourse(r.g.course) && r.g.course.length >= 3 && r.g.course.length <= 4, `its own holes: ${r.g.course}`);
   await sleep(100);
   const told = people.Sam.msgs.filter((m) => m.t === 'notif').map((m) => m.item.text);
   assert.ok(told.some((t) => /Kenny challenged you to Mini golf in the trip chat/.test(t)), told.join(' | '));
@@ -78,7 +80,7 @@ test('mini golf: challenge, putts checked and stored, turns from the rules, play
   assert.equal((await putt(by(g.first), g, { x: 0, y: 0, p: 50 })).ok, false, 'no direction');
   assert.equal((await putt(by(g.first), g, { x: 0, y: -65536, p: 500 })).ok, false, 'too hard');
   // Play it out: Kenny putts well, Sam taps it
-  let s = G.newGame(), n = 0;
+  let s = G.newGame(g.course), n = 0;
   while (!G.over(s)) {
     const who = s.next === 1 ? g.first : g.players.find((x) => x !== g.first);
     const shot = who === kenny.id ? good(s) : { x: 0, y: -65536, p: 1 };
@@ -91,8 +93,8 @@ test('mini golf: challenge, putts checked and stored, turns from the rules, play
   assert.equal(g.winner, kenny.id);
   const stored = db.prepare('SELECT COUNT(*) n FROM game_moves WHERE game_id = ?').get(g.id).n;
   assert.equal(stored, n, 'every putt stored');
-  assert.equal(G.hash(G.current(g.moves.map((m) => m.m))), G.hash(s), 'the server’s game is the one the phones play');
-  assert.equal(G.total(s, s.winner === 1 ? 2 : 1), 36, 'Sam picked up on every hole');
+  assert.equal(G.hash(G.current(g.moves.map((m) => m.m), g.course)), G.hash(s), 'the server’s game is the one the phones play');
+  assert.equal(G.total(s, s.winner === 1 ? 2 : 1), 6 * g.course.length, 'Sam picked up on every hole');
   assert.equal((await putt(kenny, g, { x: 0, y: -65536, p: 20 })).ok, false, 'nothing after the end');
 });
 
@@ -105,4 +107,77 @@ test('mini golf: the player to putt shows their aim live to the other and watche
   p1.raw({ t: 'gameaim', id: g.id, n: 0, a: -1.2, p: 40, c: [5, 5] });
   await sleep(80);
   for (const p of [p2, people.Ana]) assert.deepEqual(p.msgs.filter((m) => m.t === 'gameaim'), [{ t: 'gameaim', id: g.id, by: p1.id, n: 0, a: -1.2, p: 40, s: [0, 0], c: null }]);
+});
+
+test('mini golf: every new game gets 3 or 4 holes at random, kept with it; a game from before 2.1.0 plays the 2.0 six', async () => {
+  const courses = [];
+  for (let i = 0; i < 8; i++) { // challenge and take it back, eight times
+    const r = await people.Ana.op('game.create', { kind: 'golf', chat: 'trip', opponent: people.Sam.id });
+    assert.equal(r.ok, true, r.error);
+    assert.deepEqual(JSON.parse(db.prepare('SELECT course FROM games WHERE id = ?').get(r.g.id).course), r.g.course, 'stored with the game');
+    courses.push(r.g.course.join(','));
+    const card = db.prepare('SELECT text FROM chat_messages WHERE game_id = ?').get(r.g.id).text;
+    assert.equal(card, `Ana challenged Sam to Mini golf (${r.g.course.length} holes)`);
+    await people.Ana.op('game.cancel', { id: r.g.id });
+  }
+  assert.ok(new Set(courses).size > 1, `not the same holes every time: ${courses.join(' | ')}`);
+  // A game started before 2.1.0 has no course: it plays the 2.0 six, so its putts replay as they did
+  const r = await people.Mia.op('game.create', { kind: 'golf', chat: 'trip', opponent: people.Ana.id });
+  db.prepare('UPDATE games SET course = NULL WHERE id = ?').run(r.g.id);
+  const g = (await people.Ana.op('game.accept', { id: r.g.id })).g;
+  assert.deepEqual(g.course, G.CLASSIC);
+  const first = g.first === people.Mia.id ? people.Mia : people.Ana;
+  const res = await putt(first, g, good(G.newGame()));
+  assert.equal(res.ok, true, res.error);
+  assert.equal(G.hash(G.current(res.g.moves.map((m) => m.m))), G.hash(G.play(G.newGame(), good(G.newGame()))), 'on the first of the 2.0 holes');
+  db.prepare('UPDATE games SET course = ? WHERE id = ?').run('[1,1,99]', r.g.id);
+  assert.deepEqual((await people.Ana.op('game.get', { id: r.g.id })).g.course, G.CLASSIC, 'anything odd stored: the 2.0 six too');
+  await people.Ana.op('game.resign', { id: r.g.id });
+});
+
+test('mini golf on your own: the server replays the round for its score, keeps each person’s lowest, and posts a record under par', async () => {
+  // A careful round, and a round of taps (picked up on every hole)
+  const round = (course, putter) => { let s = G.newGame(course, 1); const moves = []; while (!G.over(s)) { const m = putter(s); moves.push(m); s = G.play(s, m); } return { course, moves, s }; };
+  const course = [0, 7, 8];
+  const good1 = round(course, good), taps = round(course, () => ({ x: 0, y: -65536, p: 1 }));
+  const goodScore = G.total(good1.s, 1) - G.parOf(course);
+  assert.ok(goodScore < 0, `a careful round is under par: ${goodScore}`);
+  // Rubbish: not finished, not a real course, putts that aren't allowed, a made-up score
+  for (const bad of [{ course, moves: good1.moves.slice(0, -1) }, { course: [0, 0, 8], moves: good1.moves }, { course: [0, 7, 8, 1, 2], moves: good1.moves },
+    { course, moves: [...good1.moves.slice(0, 1).map((m) => ({ ...m, p: 999 })), ...good1.moves.slice(1)] }, { course, moves: 'lots' }, { course }]) {
+    const r = await people.Kai.op('solo.score', { game: 'golf', ...bad, score: -9, level: 3 });
+    assert.equal(r.ok, false, JSON.stringify(bad).slice(0, 80));
+    assert.match(r.error, /can’t be right/);
+  }
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM solo_scores WHERE game = 'golf'").get().n, 0);
+  for (const p of Object.values(people)) p.msgs.length = 0;
+  // Kai taps round: 12 over par, whatever score the phone says
+  const t = await people.Kai.op('solo.score', { game: 'golf', course: taps.course, moves: taps.moves, score: -9, level: 3, clientId: 'k1' });
+  assert.equal(t.ok, true, t.error);
+  assert.equal(t.score, 18 - G.parOf(course), 'the server’s own count');
+  assert.equal(t.record, false, 'over par is never a record');
+  // Mia plays it well: under par, a record and a card in the trip chat
+  const m = await people.Mia.op('solo.score', { game: 'golf', course, moves: good1.moves, score: goodScore, level: 3, clientId: 'm1' });
+  assert.equal(m.ok, true, m.error);
+  assert.equal(m.score, goodScore);
+  assert.equal(m.record, true);
+  const again = await people.Mia.op('solo.score', { game: 'golf', course, moves: good1.moves, clientId: 'm1' });
+  assert.equal(again.resent, true, 'sent twice, counted once');
+  await sleep(80);
+  const card = db.prepare("SELECT text FROM chat_messages WHERE kind = 'solo' AND chat = 'trip' ORDER BY id DESC LIMIT 1").get().text;
+  assert.equal(card, `New Mini golf record: ${-goodScore} under par over 3 holes, beating Kai`, "Kai held it, at 12 over");
+  // The leaderboard: lowest first, each person's best
+  const board = people.Sam.msgs.filter((x) => x.t === 'solo' && x.game === 'golf').at(-1).board;
+  assert.deepEqual(board.map((r) => [r.userId, r.best, r.level]), [[people.Mia.id, goodScore, 3], [people.Kai.id, 12, 3]]);
+  // Kai's better round replaces his best; a worse one after doesn't
+  await people.Kai.op('solo.score', { game: 'golf', course, moves: good1.moves });
+  await people.Kai.op('solo.score', { game: 'golf', course: taps.course, moves: taps.moves });
+  const kb = (await people.Kai.op('solo.score', { game: 'golf', course: taps.course, moves: taps.moves })).board;
+  assert.deepEqual(kb.find((r) => r.userId === people.Kai.id), { ...kb.find((r) => r.userId === people.Kai.id), best: goodScore, plays: 4 });
+  assert.ok(kb.findIndex((r) => r.userId === people.Mia.id) < kb.findIndex((r) => r.userId === people.Kai.id), 'the same score: whoever got it first is higher');
+  // Both leaderboards come with the app's start-up state; Temari's is untouched
+  const fresh = await phone(people.Sam.cookie);
+  assert.deepEqual(fresh.state.solo.golf.map((r) => r.userId), [people.Mia.id, people.Kai.id]);
+  assert.deepEqual(fresh.state.solo.temari, []);
+  fresh.close();
 });

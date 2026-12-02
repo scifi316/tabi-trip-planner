@@ -48,11 +48,12 @@ export const GAME_KINDS = {
     // Why the game ended, from the side of the player who took the last shot
     ending: (s) => ({ eight: 'potted the 8', 'eight-early': 'potted the 8 too early', 'eight-foul': 'fouled on the 8' })[s.why] || '',
   },
-  // Mini golf (2.1): six holes, turns by putt, fewest strokes wins
+  // Mini golf (2.1): turns by putt, fewest strokes wins. From 2.1.0 each game plays its own 3 or 4
+  // holes, picked at random when it's created (games from before play the 2.0 course's six).
   golf: {
     name: 'Mini golf', rules: golf,
     parse: (m) => golf.parse(m),
-    state: (moves) => golf.current(moves.map((x) => x.m)),
+    state: (moves, g) => golf.current(moves.map((x) => x.m), courseOf(g)),
     next: (s) => s.next,
     illegal: (s, shot) => (shot ? golf.illegal(s, shot) : 'That putt isn’t allowed.'),
     play: (s, shot) => golf.play(s, shot),
@@ -61,11 +62,15 @@ export const GAME_KINDS = {
     winner: (s) => s.winner,
   },
 };
+// A mini golf game's holes, as stored (a JSON list); none, or anything odd: the 2.0 course
+export function courseOf(g) {
+  try { const c = JSON.parse(g?.course || 'null'); return golf.validCourse(c) ? c : golf.CLASSIC; } catch { return golf.CLASSIC; }
+}
 const OPEN = ['invited', 'active'];
 const KEEP_ENDED_MS = 14 * 864e5;   // finished games stay in everyone's list this long (recent results)
 const CREATE_RATE = 20;             // new games an hour per person
 
-export function createGames({ db, now = Date.now, chat, nameOf, isActive, sendToUsers, notifier, viewersOf }) {
+export function createGames({ db, now = Date.now, chat, nameOf, isActive, sendToUsers, notifier, viewersOf, random = Math.random }) {
   const fail = (msg) => { throw Object.assign(new Error(msg), { expose: true }); };
   const get = (id) => db.prepare('SELECT * FROM games WHERE id = ?').get(+id || 0);
   const movesOf = (id) => db.prepare('SELECT seq, user_id, move, created_at FROM game_moves WHERE game_id = ? ORDER BY seq').all(id)
@@ -85,6 +90,7 @@ export function createGames({ db, now = Date.now, chat, nameOf, isActive, sendTo
       winner: g.winner || null, rematchOf: g.rematch_of || null, rematchId: g.rematch_id || null, messageId: g.message_id || null,
       createdAt: g.created_at, updatedAt: g.updated_at, endedAt: g.ended_at || null, moves: wire(g),
       ...(g.kind === 'pool' ? { rules: g.rules || 1 } : {}),
+      ...(g.kind === 'golf' ? { course: courseOf(g) } : {}),
     };
   }
   // Players and everyone who can see the chat get every change
@@ -110,9 +116,11 @@ export function createGames({ db, now = Date.now, chat, nameOf, isActive, sendTo
     const ts = now();
     // A new pool game uses the newest physics; games already going keep theirs to the end
     const rules = kind === 'pool' ? pool.VERSION : null;
-    const id = Number(db.prepare(`INSERT INTO games(kind, chat, p1, p2, first, status, rematch_of, client_id, rules, created_at, updated_at)
-      VALUES(?, ?, ?, ?, ?, 'invited', ?, ?, ?, ?, ?)`).run(kind, chatId, user.id, opponent, first, rematchOf, clientId, rules, ts, ts).lastInsertRowid);
-    const name = GAME_KINDS[kind].name;
+    // A new mini golf game (or rematch) gets 3 or 4 holes picked at random (2.1.0)
+    const course = kind === 'golf' ? golf.pickCourse(random) : null;
+    const id = Number(db.prepare(`INSERT INTO games(kind, chat, p1, p2, first, status, rematch_of, client_id, rules, course, created_at, updated_at)
+      VALUES(?, ?, ?, ?, ?, 'invited', ?, ?, ?, ?, ?, ?)`).run(kind, chatId, user.id, opponent, first, rematchOf, clientId, rules, course && JSON.stringify(course), ts, ts).lastInsertRowid);
+    const name = GAME_KINDS[kind].name + (course ? ` (${course.length} holes)` : '');
     const card = chat.postCard(user, chatId, id, rematchOf ? `${user.name} wants a ${name} rematch with ${nameOf(opponent)}` : `${user.name} challenged ${nameOf(opponent)} to ${name}`);
     db.prepare('UPDATE games SET message_id = ? WHERE id = ?').run(card.id, id);
     return get(id);

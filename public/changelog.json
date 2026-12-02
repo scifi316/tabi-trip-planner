@@ -2,6 +2,25 @@
   "about": "What's new in Tabi, newest first. Every release that changes package.json's version adds an entry here in the same pull request (test/changelog.test.mjs checks). Write changes for the people using the app, one short sentence each.",
   "releases": [
     {
+      "version": "2.1.0",
+      "date": "2026-12-02",
+      "tickets": [
+        "TA-56",
+        "TA-57",
+        "TA-58",
+        "TA-59",
+        "TA-60"
+      ],
+      "changes": [
+        "Mini golf on your own: 3 or 4 holes picked at random, scored against par. Your best goes on a trip leaderboard in the Games list.",
+        "Six new mini golf holes with hills, dips and a sloping green: The hump, The bowl, Twin peaks, Side slope, The volcano and Moguls.",
+        "A mini golf challenge plays 3 or 4 holes picked at random from all twelve, so games are quicker and different each time.",
+        "Height lines show where the green goes up and down: light rings for a hill, dark rings for a dip, arrows on a slope. A key under the course explains them.",
+        "Mini golf games already being played keep their six holes to the end.",
+        "Fixed: a mini golf putt could stop rolling on screen, and then nobody could take the next putt until the game was opened again."
+      ]
+    },
+    {
       "version": "2.0.1",
       "date": "2026-12-02",
       "tickets": [

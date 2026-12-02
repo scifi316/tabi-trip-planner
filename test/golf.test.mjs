@@ -1,6 +1,7 @@
 // Mini golf (2.1): the course, the rolling, and the turns
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import * as G from '../public/js/games/golf.js';
 
 const aim = (from, to, p) => { const dx = to[0] - from[0], dy = to[1] - from[1], m = Math.max(Math.abs(dx), Math.abs(dy)); return { x: Math.round((dx / m) * 65536), y: Math.round((dy / m) * 65536), p }; };
@@ -8,12 +9,159 @@ const up = (p) => ({ x: 0, y: -65536, p });
 const down = (p) => ({ x: 0, y: 65536, p });
 
 test('every hole: tee and cup are on the green, not in a wall, and the par adds up', () => {
-  assert.equal(G.HOLES.length, 6);
+  assert.equal(G.HOLES.length, 12, 'the 2.0 six and six more (2.1.0)');
   for (const h of G.HOLES) {
     assert.ok(!G.blocked(h, ...h.tee) && !G.blocked(h, ...h.cup), h.name);
     assert.ok(Math.hypot(h.tee[0] - h.cup[0], h.tee[1] - h.cup[1]) > 40 * G.S, `${h.name}: a real putt from tee to cup`);
+    assert.ok(!G.inSand(h, ...h.cup), `${h.name}: the cup isn’t in sand`);
   }
-  assert.equal(G.PAR, 16);
+  assert.equal(G.PAR, 16, 'the 2.0 course');
+  assert.equal(G.parOf(G.CLASSIC), 16);
+  assert.deepEqual(G.HOLES.slice(0, 6).map((h) => G.sloped(h)), [false, false, false, false, false, false], 'the 2.0 holes are flat');
+  assert.deepEqual(G.HOLES.slice(6).map((h) => G.sloped(h)), [true, true, true, true, true, true], 'every new one has a slope');
+  assert.deepEqual(G.HOLES.slice(6).map((h) => h.par), [2, 2, 2, 3, 3, 3]);
+});
+
+// ---------- 2.1.0: slopes, courses, on your own ----------
+test('the 2.0 course still plays exactly as it did: games already going replay the same', () => {
+  // Fingerprinted on 2.0.1 before slopes were added: 52 directions × 6 powers from each tee, and a game
+  let acc = 0;
+  const mix = (v) => { acc = (Math.imul(acc ^ (v | 0), 2654435761) + 0x9e3779b9) | 0; };
+  for (let h = 0; h < 6; h++) {
+    const hole = G.HOLES[h];
+    for (let d = 0; d < 360; d += 7) for (const p of [3, 17, 33, 50, 71, 100]) {
+      const shot = { x: Math.round(Math.cos((d * Math.PI) / 180) * 65536), y: Math.round(Math.sin((d * Math.PI) / 180) * 65536), p };
+      const r = G.roll(hole, hole.tee, ...G.velocity(shot));
+      mix(r.at[0]); mix(r.at[1]); mix(r.steps); mix(r.bounces); mix(r.sunk ? 1 : 0);
+    }
+  }
+  assert.equal(acc, -1750127435, 'every putt ends where it did, after as many steps and bounces');
+  const moves = []; let s = G.newGame();
+  for (let i = 0; i < 200 && !G.over(s); i++) { const m = { x: Math.round(Math.cos(i * 1.7) * 65536), y: Math.round(Math.sin(i * 1.7) * 65536), p: 20 + ((i * 37) % 80) }; moves.push(m); s = G.play(s, m); }
+  assert.equal(G.hash(s), '9abe77f9');
+  assert.deepEqual(G.current(moves).course, G.CLASSIC, 'no course given: the 2.0 six');
+});
+
+const byName = (n) => G.HOLES.find((h) => h.name === n);
+test('slopes: a hill turns a slow ball away, a dip draws it in, a tilt curves it; flat holes don’t pull', () => {
+  const hump = byName('The hump'), [hx, hy] = [hump.hills[0].x, hump.hills[0].y];
+  // Rolled gently up the hump a little off its middle: it slides off to that side instead of going over
+  const start = [hx + 3 * G.S, hy + 20 * G.S];
+  const flat = { ...hump, hills: [] };
+  const a = G.roll(hump, start, ...G.velocity(up(45))), b = G.roll(flat, start, ...G.velocity(up(45)));
+  assert.ok(b.at[1] < hy, 'on the flat it rolls past the middle');
+  assert.ok(a.at[1] > b.at[1] + 5 * G.S, 'the hump holds it back');
+  assert.ok(a.at[0] > start[0] + 2 * G.S, `and turns it off to the side it was on: ${((a.at[0] - start[0]) / G.S).toFixed(1)} units`);
+  // A ball dropped on the side of the hump rolls off it
+  const off = G.roll(hump, [hx + 6 * G.S, hy], 0, 0);
+  assert.ok(off.at[0] > hx + 12 * G.S, 'set down on its side, it rolls off');
+  // The bowl draws a ball near its edge down to the cup in the middle
+  const bowl = byName('The bowl'), [bx, by] = bowl.cup;
+  assert.equal(G.roll(bowl, [bx + 7 * G.S, by + 4 * G.S], 0, 0).sunk, true, 'set down in the bowl, it rolls in');
+  // The side slope pulls a putt straight up the course to the left
+  const side = byName('Side slope'), from = [40 * G.S, 72 * G.S];
+  const c = G.roll(side, from, ...G.velocity(up(28))), dflat = G.roll({ ...side, tilts: [] }, from, ...G.velocity(up(28)));
+  assert.equal(dflat.at[0], from[0]);
+  assert.ok(c.at[0] < from[0] - 2 * G.S, `it curves left: ${((c.at[0] - from[0]) / G.S).toFixed(1)} units`);
+  for (const h of G.HOLES.slice(0, 6)) assert.deepEqual(G.pull(h, 30 * G.S, 50 * G.S), [0, 0]);
+  assert.ok(G.height(hump, hx, hy) > G.height(hump, hx + 8 * G.S, hy), 'highest in the middle of a hill');
+  assert.ok(G.height(bowl, bx, by) < G.height(bowl, bx + 8 * G.S, by), 'lowest in the middle of a dip');
+});
+
+test('a ball on a slope comes to rest: against a wall the slope pushes it into, or where the grass holds it', () => {
+  const side = byName('Side slope');
+  // Set down on the slope: it's gentle enough for the grass to hold a stopped ball
+  const still = G.roll(side, [50 * G.S, 60 * G.S], 0, 0);
+  assert.ok(still.steps <= 1, 'a gentle slope holds a stopped ball');
+  // A steeper made-up slope pushes it all the way to the left wall, where it stops: no jiggling
+  const steep = { ...side, tilts: side.tilts.map((t) => ({ ...t, ax: -900 })) };
+  const slid = G.roll(steep, [50 * G.S, 60 * G.S], 0, 0);
+  assert.ok(slid.at[0] <= G.R + 64, `it reaches the wall: ${(slid.at[0] / G.S).toFixed(2)}`);
+  assert.ok(slid.steps < G.HZ * 8, `and stops there after a few bounces, in ${(slid.steps / G.HZ).toFixed(1)}s, not jiggling for 20`);
+  // No putt on any hole rolls on for the full 20 seconds
+  for (const h of G.HOLES) for (let d = 0; d < 360; d += 15) for (const p of [5, 40, 100]) {
+    const r = G.roll(h, h.tee, ...G.velocity({ x: Math.round(Math.cos((d * Math.PI) / 180) * 65536), y: Math.round(Math.sin((d * Math.PI) / 180) * 65536), p }));
+    assert.ok(r.steps < G.HZ * 8, `${h.name} ${d}° power ${p}: ${(r.steps / G.HZ).toFixed(1)}s`);
+  }
+});
+
+// The safest good putt from where the ball is: of a grid of directions and powers, the one whose
+// neighbours (a near miss either way) end nearest the cup on average
+function careful(h, from) {
+  const D = 90, P = 13, dist = new Float64Array(D * P);
+  for (let i = 0; i < D; i++) for (let j = 0; j < P; j++) {
+    const r = G.roll(h, from, ...G.velocity({ x: Math.round(Math.cos((i * 4 * Math.PI) / 180) * 65536), y: Math.round(Math.sin((i * 4 * Math.PI) / 180) * 65536), p: 4 + j * 8 }));
+    dist[i * P + j] = r.sunk ? 0 : Math.hypot(r.at[0] - h.cup[0], r.at[1] - h.cup[1]);
+  }
+  let top = null;
+  for (let i = 0; i < D; i++) for (let j = 0; j < P; j++) {
+    let sum = 0, n = 0;
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const jj = j + b; if (jj >= 0 && jj < P) { sum += dist[((i + a + D) % D) * P + jj]; n++; } }
+    const v = sum / n + dist[i * P + j];
+    if (!top || v < top.v) top = { v, shot: { x: Math.round(Math.cos((i * 4 * Math.PI) / 180) * 65536), y: Math.round(Math.sin((i * 4 * Math.PI) / 180) * 65536), p: 4 + j * 8 } };
+  }
+  return top.shot;
+}
+test('every new hole can be played: a careful putter holes out in about par', () => {
+  for (const h of G.HOLES.slice(6)) {
+    let at = h.tee, k = 0, sunk = false;
+    while (!sunk && k < G.MAX_STROKES) { const r = G.roll(h, at, ...G.velocity(careful(h, at))); at = r.at; sunk = r.sunk; k++; }
+    assert.ok(sunk, `${h.name}: holed`);
+    assert.ok(k <= h.par + 1, `${h.name}: ${k} strokes, par ${h.par}`);
+  }
+});
+
+test('courses: 3 or 4 different holes in a random order, from all twelve; odd ones refused', () => {
+  let seed = 3; const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x80000000);
+  const sizes = new Set(), seen = new Set();
+  for (let i = 0; i < 300; i++) {
+    const c = G.pickCourse(rnd);
+    assert.ok(G.validCourse(c), JSON.stringify(c));
+    assert.ok(c.length === 3 || c.length === 4);
+    sizes.add(c.length); c.forEach((h) => seen.add(h));
+  }
+  assert.deepEqual([...sizes].sort(), [3, 4]);
+  assert.equal(seen.size, 12, 'every hole comes up');
+  assert.ok(G.validCourse(G.pickCourse()), 'with Math.random too');
+  assert.ok(G.pickCourse(() => 0.999999).every((h) => h < 12), 'never past the last hole');
+  for (const bad of [null, [], [1, 2], [1, 1, 2], [0, 1, 12], [0, 1, -1], [0, 1, 2.5], '012', [0, 1, 2, 3, 4, 5, 6]]) assert.equal(G.validCourse(bad), false, JSON.stringify(bad));
+  assert.equal(G.validCourse(G.CLASSIC), true, 'the 2.0 six');
+});
+
+test('a game plays its own course, hole by hole in that order', () => {
+  const course = [9, 2, 11];
+  let s = G.newGame(course);
+  assert.equal(G.holeOf(s).name, 'Side slope');
+  assert.deepEqual(s.at, [G.HOLES[9].tee, G.HOLES[9].tee]);
+  const seen = [G.holeOf(s).name];
+  while (!G.over(s)) { const h = s.hole; s = G.play(s, careful(G.holeOf(s), s.at[s.next - 1])); if (!G.over(s) && s.hole !== h) seen.push(G.holeOf(s).name); }
+  assert.deepEqual(seen, ['Side slope', 'The block', 'Moguls']);
+  assert.equal(s.strokes[0].length, 3);
+  assert.ok(s.draw, 'the same putts: a draw');
+  assert.equal(G.parOf(course), 3 + 2 + 3);
+});
+
+test('on your own: one player, the round ends after the last hole, scored against par; replays checked', () => {
+  const course = [6, 7, 0];
+  let s = G.newGame(course, 1);
+  assert.equal(s.at.length, 1);
+  const moves = [];
+  s = G.play(s, up(3)); moves.push(up(3));
+  assert.equal(s.next, 1, 'always your putt');
+  assert.equal(G.toPar(s), 0, 'nothing finished yet');
+  while (!G.over(s)) { const m = careful(G.holeOf(s), s.at[0]); moves.push(m); s = G.play(s, m); }
+  assert.ok(s.end && s.winner === 0 && !s.draw, 'over, with nobody to beat');
+  assert.equal(G.toPar(s), G.total(s, 1) - G.parOf(course));
+  assert.deepEqual(G.checkRound(course, moves), { strokes: G.total(s, 1), par: 6, score: G.total(s, 1) - 6 });
+  assert.equal(G.checkRound(course, moves.slice(0, -1)), null, 'not finished');
+  assert.equal(G.checkRound(course, [...moves, up(5)]), null, 'putts after the end');
+  assert.equal(G.checkRound([6, 7, 0, 1, 2], moves), null, 'more than 4 holes');
+  assert.equal(G.checkRound([6, 6, 0], moves), null, 'the same hole twice');
+  assert.equal(G.checkRound(course, moves.map((m, i) => (i === 1 ? { ...m, p: 0 } : m))), null, 'a putt that isn’t allowed');
+  // Taps all the way round: picked up on every hole, 6 each
+  let t = G.newGame(course, 1); const taps = [];
+  while (!G.over(t)) { taps.push(up(1)); t = G.play(t, up(1)); }
+  assert.deepEqual(G.checkRound(course, taps), { strokes: 18, par: 6, score: 12 });
 });
 
 test('a putt rolls straight, slows, stops, and bounces back off a wall', () => {
@@ -96,4 +244,16 @@ test('putts are checked; the same putts give the same game everywhere', () => {
   for (let i = 0; i < 30 && !G.over(s); i++) { const m = { x: Math.round(Math.cos(i * 1.7) * 65536), y: Math.round(Math.sin(i * 1.7) * 65536), p: 20 + ((i * 37) % 80) }; moves.push(m); s = G.play(s, m); }
   assert.equal(G.hash(G.current(moves)), G.hash(s));
   assert.equal(G.hash(G.current(JSON.parse(JSON.stringify(moves)))), G.hash(s), 'through JSON (the server and back)');
+});
+
+test('on screen: height lines and a key on holes with slopes, and a putt’s playback never asks for a frame before the first', () => {
+  const view = fs.readFileSync(new URL('../public/js/golfview.js', import.meta.url), 'utf8');
+  assert.match(view, /paintSlopes\(c, hole\);/, 'slopes drawn on the green, under the walls and sand');
+  assert.match(view, /Light rings: a hill\. The ball rolls off it\./);
+  assert.match(view, /Dark rings: a dip\. The ball rolls into it\./);
+  assert.match(view, /Lines and arrows: a slope\./);
+  assert.match(view, /keyEl\.hidden = !key;/, 'no key on a flat hole');
+  // 2.0's playback could ask for frame -1 when the first animation frame's time came a moment before the
+  // putt started: no position, an error drawing it, and the putt stuck so nobody could putt next
+  assert.match(view, /const i = Math\.max\(0, Math\.min\(r\.frames\.length \/ 2 - 1, Math\.floor\(\(\(t - anim\.start\) \/ 1000\) \* 60\)\)\);/);
 });
