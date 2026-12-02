@@ -266,7 +266,7 @@ function renderList() {
       ${roundel(c.id)}
       <span class="chat-row-main"><span class="chat-row-top"><b>${esc(c.name)}</b><time>${esc(shortWhen(last?.at))}</time></span>
         <span class="chat-row-last">${last ? `${last.by === meId() ? 'You' : esc(userById(last.by)?.name?.split(' ')[0] || 'Someone')}: ${withEmojis(preview(last).slice(0, 90))}`
-          : `<i>${c.id === 'trip' ? 'Say hello to the group' : `${c.members.length} people. Nothing yet`}</i>`}</span></span>
+          : `<i>${c.id === 'trip' ? 'Say hello to the group' : `${c.members.length} ${c.members.length === 1 ? 'person' : 'people'}. Nothing yet`}</i>`}</span></span>
       ${c.unread ? `<span class="chat-unread num" aria-label="${c.unread} unread">${c.unread > 99 ? '99+' : c.unread}</span>` : ''}</button>`;
   }).join('') : `<p class="chat-none">${state.conn === 'online' ? 'Loading chats…' : 'Chats appear once you’re connected.'}</p>`;
 }
