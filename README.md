@@ -57,7 +57,7 @@ A private, self-hosted web app for a group of friends travelling together: a sha
 - [x] Status filters: Confirmed, Maybe, Suggested, Visited, Missed (computed automatically, plus Skipped) and Vetoed.
 - [x] Reorder each day's plan. Setting a time slots a stop in among the other timed stops.
 - [x] Votes: want to go, not keen, or veto.
-  - Veto rules: one veto removes a place, a majority is needed, or a veto counts as a "no".
+  - Veto rules: one veto removes a place, a majority of the people in the trip is needed, or a veto counts as a "no".
   - Optional auto-confirm once a set number of people want to go.
 - [x] **Everyone can add and remove places.** Removing asks for confirmation. Removed places move to **Previously interested**, which only admins see; admins can bring them back or delete them for good.
 - [x] Directions open in Google Maps (transit or walking), so no paid APIs are needed.
@@ -132,7 +132,7 @@ A private, self-hosted web app for a group of friends travelling together: a sha
 ### Getting places in
 - [x] Google **My Maps**, by share link or KML/KMZ export. Layers are mapped to days automatically ("Day 2", "3/14", "2日目").
 - [x] Links from Google Maps (including `maps.app.goo.gl`), Apple Maps and OpenStreetMap, plus `geo:` URIs and raw coordinates.
-- [x] Google Takeout saved places (GeoJSON or CSV), GPX and CSV files.
+- [x] Google Takeout saved places (GeoJSON or CSV), GPX, CSV and TSV files.
 - [x] Places already in the trip are detected and skipped.
 
 ### App
