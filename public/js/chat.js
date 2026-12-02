@@ -475,7 +475,12 @@ function jumpTo(id) {
   el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash');
 }
 // Press and hold a message (phones) for reactions and replies
-let pressedAt = 0;
+let pressedAt = 0, liftedAt = 0;
+// The finger that held a message lifts over the actions sheet that just opened under it: the click
+// that lift makes isn't a tap on whatever button is there now (Reply, say)
+document.addEventListener('click', (e) => {
+  if (Date.now() - liftedAt < 350 && e.target.closest?.('.msg-actions')) { e.preventDefault(); e.stopPropagation(); }
+}, true);
 function bindLongPress(box) {
   let t = 0, x0 = 0, y0 = 0;
   const fingers = new Set();
@@ -491,7 +496,7 @@ function bindLongPress(box) {
   });
   const cancel = (e) => { if (e.type !== 'pointermove' || Math.hypot(e.clientX - x0, e.clientY - y0) > 10) clearTimeout(t); };
   for (const ev of ['pointermove', 'pointerup', 'pointercancel']) box.addEventListener(ev, cancel, { passive: true });
-  for (const ev of ['pointerup', 'pointercancel']) box.addEventListener(ev, (e) => fingers.delete(e.pointerId), { passive: true });
+  for (const ev of ['pointerup', 'pointercancel']) box.addEventListener(ev, (e) => { fingers.delete(e.pointerId); if (Date.now() - pressedAt < 5000 && pressedAt > liftedAt) liftedAt = Date.now(); }, { passive: true });
 }
 
 function openActions(el) {
@@ -582,6 +587,7 @@ function renderComposer() {
     <div class="reply-bar" data-reply-bar hidden></div>
     <div class="mention-pop" data-mentions role="listbox" aria-label="People to mention" hidden></div>
     <div class="composer-row">
+      <button class="icon-btn comp-more" data-comp-more aria-label="Photo, GIF or game" data-tip="Photo, GIF or game">${icon('plus')}</button>
       <label class="icon-btn comp-btn" aria-label="Send a photo" data-tip="Send a photo">${icon('camera')}<input type="file" accept="image/*" data-file hidden></label>
       ${state.config.gifSearch ? '<button class="icon-btn comp-btn gif-btn" data-gif aria-label="Send a GIF" data-tip="Search KLIPY for a GIF">GIF</button>' : ''}
       <button class="icon-btn comp-btn" data-play aria-label="Play a game" data-tip="Play a game here">${icon('game')}</button>
@@ -594,7 +600,13 @@ function renderComposer() {
   const ta = composer();
   ta.value = drafts.get(openId) || '';
   const send = box.querySelector('[data-send]');
-  const fit = () => { ta.style.height = 'auto'; ta.style.height = `${Math.min(ta.scrollHeight, 140)}px`; send.disabled = !ta.value.trim(); };
+  const row = box.querySelector('.composer-row');
+  // While typing, the photo, GIF and game buttons fold behind one + (like iMessage), so the message
+  // box keeps its room; + or an empty box brings them back
+  const fold = () => row.classList.toggle('typing', !!ta.value.trim() && !row.classList.contains('unfolded'));
+  const fit = () => { fold(); ta.style.height = 'auto'; ta.style.height = `${Math.min(ta.scrollHeight, 140)}px`; send.disabled = !ta.value.trim(); };
+  box.querySelector('[data-comp-more]').onclick = () => { row.classList.add('unfolded'); fold(); };
+  ta.addEventListener('input', () => { if (!ta.value.trim()) row.classList.remove('unfolded'); });
   fit();
   ta.addEventListener('input', () => { fit(); mentionSuggest(); });
   ta.addEventListener('keydown', (e) => {

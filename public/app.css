@@ -1946,3 +1946,8 @@ button.c4-col:not([disabled]):hover .c4-cell.next, button.c4-col:focus-visible .
   .tm-card p { margin-bottom: 6px; }
   .tm-final b { font-size: 22px; }
 }
+/* 1.10: the photo, GIF and game buttons fold behind + while typing */
+.comp-more { display: none; width: 40px; height: 40px; flex: none; }
+.composer-row.typing .comp-btn { display: none; }
+.composer-row.typing .comp-more { display: grid; }
+.composer textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
