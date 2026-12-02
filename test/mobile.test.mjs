@@ -155,3 +155,31 @@ test('a travel card hours away waits as a pill while a meet-up banner is open on
   assert.equal(waitsForMeetup({ ...base, openedLeg: 'l1' }), false, 'you opened it: it stays open');
   assert.match(css, /\.meet-tally \{[^}]*-webkit-line-clamp: 2/, 'the answers wrap instead of "3 not an…"');
 });
+
+// ---------- 2.0.1: the Games sheet and chat dates, found on an iPhone running 2.0 ----------
+test('the Games sheet\'s challenge buttons wrap onto a second line instead of running off the edge', () => {
+  assert.match(css, /\.g-kinds \{ display: flex; flex-wrap: wrap; gap: 8px; \}/, 'three games since mini golf: Mini golf was cut off on phones');
+  assert.match(css, /\.g-kinds \.btn \{ flex: 1 1 auto; min-width: 0; \}/);
+});
+
+test('scrolling back through a chat, only the day you\'re reading shows its date at the top', () => {
+  const chat = read('public/js/chat.js');
+  const rule = chat.match(/const dayCovered = (\(box, next\) => [^;]+);/);
+  assert.ok(rule, 'dayCovered decides when a date label is under the next one');
+  const dayCovered = (0, eval)(rule[1]);
+  assert.equal(dayCovered({ top: 6, bottom: 28 }, { top: 6, bottom: 28 }), true, 'both stuck at the top: the earlier day hides');
+  assert.equal(dayCovered({ top: 6, bottom: 28 }, { top: 20, bottom: 42 }), true, 'the next day is pushing in: it takes over');
+  assert.equal(dayCovered({ top: 6, bottom: 28 }, { top: 300, bottom: 322 }), false, 'the next day is further down: still showing');
+  assert.equal(dayCovered({ top: 6, bottom: 28 }, undefined), false, 'the latest day always shows');
+  const scroll = chat.slice(chat.indexOf('function onScroll()'), chat.indexOf('function settleDays()'));
+  assert.match(scroll, /settleDays\(\)/, 'checked as you scroll');
+  assert.match(chat, /updateJump\(\);\n  settleDays\(\);\n\}/, '…and after the list is drawn');
+  assert.match(css, /\.chat-day\.under \{ visibility: hidden; \}/);
+  assert.match(css, /\.chat-day \{[^}]*position: sticky/, 'the labels still stick while you read that day');
+});
+
+test('the games button describes every game', () => {
+  const chat = read('public/js/chat.js');
+  assert.doesNotMatch(chat, /Connect 4 and pool with anyone/);
+  assert.match(chat, /Games: Connect 4, pool, mini golf and Temari/);
+});
