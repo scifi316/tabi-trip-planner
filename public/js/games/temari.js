@@ -65,15 +65,19 @@ export function at(track, s) {
 
 // ---------- levels ----------
 export function levelOf(n) {
+  const track = (n - 1) % TRACKS.length;
+  const room = trackLength(track) / D;       // how many balls the track holds end to end
   return {
     n,
-    track: (n - 1) % TRACKS.length,
-    colours: Math.min(COLOURS, 3 + n),        // 4 on level 1, up to 6
-    balls: 34 + n * 8,                        // how many roll out in all
-    speed: 5.2 + n * 0.55,                    // units a second, once rolled in
-    rush: 0.22,                               // rolls in fast until the front is this far along
+    track,
+    colours: n <= 2 ? 4 : n <= 5 ? 5 : COLOURS,
+    balls: Math.round(room * Math.min(1.25, 0.62 + 0.07 * (n - 1))), // how many roll out in all
+    speed: 4.4 + n * 0.4,                    // units a second, once rolled in
+    rush: 0.22,                              // rolls in fast until the front is this far along
   };
 }
+const lengths = [];
+function trackLength(i) { return (lengths[i] ??= buildTrack(TRACKS[i]).len); }
 
 // ---------- random numbers (seeded) ----------
 function rng(seed) {
