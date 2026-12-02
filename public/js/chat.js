@@ -274,7 +274,7 @@ function renderList() {
   const total = state.chats.reduce((a, c) => a + (c.unread || 0), 0);
   const myGames = waitingOnMe();
   r.querySelector('[data-head]').innerHTML = `${meButton()}<div class="grow"><h1>Chat</h1><div class="sub">${total ? `${total} unread` : state.conn === 'online' ? 'Everyone, your subgroups and direct messages' : 'Offline. Messages send when you reconnect'}</div></div>
-    <button class="icon-btn games-btn" data-games-all aria-label="Games${myGames ? `: ${myGames} waiting for you` : ''}" data-tip="Games: Connect 4 and pool with anyone on the trip">${icon('game')}${myGames ? `<span class="games-badge num">${myGames}</span>` : ''}</button>
+    <button class="icon-btn games-btn" data-games-all aria-label="Games${myGames ? `: ${myGames} waiting for you` : ''}" data-tip="Games: Connect 4, pool, mini golf and Temari">${icon('game')}${myGames ? `<span class="games-badge num">${myGames}</span>` : ''}</button>
     <button class="icon-btn" data-new-dm aria-label="New message" data-tip="Message someone directly">${icon('pencil')}</button>`;
   r.querySelector('[data-games-all]').onclick = () => openLobby('trip');
   r.querySelector('[data-new-dm]').onclick = pickDm;
@@ -383,6 +383,7 @@ function renderMsgs({ scroll = 'keep' } = {}) {
     markReadSoon();
   }
   updateJump();
+  settleDays();
 }
 
 async function load(id) {
@@ -453,6 +454,21 @@ function onScroll() {
   if (sc.scrollTop < 300) loadOlder();
   updateJump();
   markReadSoon();
+  settleDays();
+}
+// Each day's label sticks to the top while you read that day. The labels are siblings in one list, so every
+// day you'd scrolled past stuck in the same spot and they drew over each other ("Mon[Yesterday]r 30"). Now a
+// label hides once the next day's label has reached it, so only the day you're reading shows (2.0.1).
+const dayCovered = (box, next) => !!next && next.top < box.bottom;
+let daysFrame = 0;
+function settleDays() {
+  if (daysFrame) return;
+  daysFrame = requestAnimationFrame(() => {
+    daysFrame = 0;
+    const days = [...(root()?.querySelectorAll('[data-msgs] .chat-day') || [])];
+    const boxes = days.map((d) => d.firstElementChild.getBoundingClientRect());
+    days.forEach((d, i) => d.classList.toggle('under', dayCovered(boxes[i], boxes[i + 1])));
+  });
 }
 let unseen = 0;
 function updateJump() {

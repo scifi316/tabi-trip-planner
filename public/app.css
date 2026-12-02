@@ -1441,6 +1441,7 @@ button.emoji-cell:hover { background: var(--surface-3); }
 .convo-start b { color: var(--ink); font-size: 16px; }
 .convo-start span { max-width: 34ch; }
 .chat-day { display: flex; justify-content: center; margin: 16px 0 6px; position: sticky; top: 6px; z-index: 1; pointer-events: none; }
+.chat-day.under { visibility: hidden; } /* a later day's label has reached it: see settleDays() in chat.js */
 .chat-day span { background: var(--surface-2); color: var(--ink-2); font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 10px; box-shadow: 0 0 0 3px var(--bg); }
 .chat-new { display: flex; align-items: center; gap: 10px; margin: 10px 14px 4px; color: var(--c-missed); font-size: 12px; font-weight: 700; }
 .chat-new::before, .chat-new::after { content: ""; flex: 1; height: 2px; background: currentColor; border-radius: 1px; opacity: .7; }
@@ -1814,8 +1815,9 @@ button.c4-col:not([disabled]):hover .c4-cell.next, button.c4-col:focus-visible .
 /* ---------- pool (1.9): the table is a canvas (poolview.js) ---------- */
 .pool-mini { display: block; width: 58px; flex: none; border-radius: 5px; }
 .game-card .pool-mini { margin-top: 2px; }
-.g-kinds { display: flex; gap: 8px; }
-.g-kinds .btn { flex: 1; }
+/* Three games since mini golf: they wrap onto a second line on phones rather than run off the edge (2.0.1) */
+.g-kinds { display: flex; flex-wrap: wrap; gap: 8px; }
+.g-kinds .btn { flex: 1 1 auto; min-width: 0; }
 .g-check { margin: 4px 0 0; text-align: center; }
 .friend-play { display: flex; gap: 8px; }
 .friend-play .btn { flex: 1; }
