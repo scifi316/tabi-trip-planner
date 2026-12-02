@@ -348,6 +348,7 @@ function renderHead() {
   h.querySelector('[data-members]').onclick = async () => { if (c.dm) { if (!c.left) (await import('./friends.js')).openFriend(c.dm); } else membersSheet(c); };
   h.querySelector('[data-games]').onclick = () => openLobby(c.id);
   h.style.setProperty('--chat-line', colorOf(c.id));
+  root().querySelector('.convo').classList.toggle('is-dm', !!c.dm); // one to one: no names or pictures beside their messages
 }
 function membersSheet(c) {
   const online = new Set(state.online || []);
