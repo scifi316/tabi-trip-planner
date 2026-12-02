@@ -3,7 +3,7 @@
 // done the next hole starts, and whoever took fewer strokes goes first on it. Fewest strokes after the
 // last hole wins; the same number is a draw.
 //
-// 2.1.0: twenty holes, and each game plays 3 or 4 of them picked at random (its course). The first six
+// 2.1.0: twenty-four holes, and each game plays 3 or 4 of them picked at random (its course). The first six
 // holes are the 2.0 course: a game started before 2.1.0 has no course of its own and plays those six.
 // The new holes have hills, dips and a tilted green. On your own, a round is 3 or 4 random holes too,
 // scored against par.
@@ -64,6 +64,11 @@ export const HOLES = [
   { name: 'Pinball', par: 3, tee: [30, 92], cup: [30, 10], walls: [[12, 28, 16, 32], [28, 22, 32, 26], [44, 28, 48, 32], [20, 44, 24, 48], [36, 44, 40, 48], [12, 60, 16, 64], [28, 54, 32, 58], [44, 60, 48, 64]], sand: [] },
   { name: 'Downhill', par: 2, tee: [30, 90], cup: [44, 16], walls: [[20, 46, 40, 50]], sand: [[32, 4, 56, 9]], tilts: [[0, 24, 60, 84, 0, -380]] },
   { name: 'The saddle', par: 2, tee: [12, 92], cup: [48, 12], walls: [], sand: [], hills: [[14, 48, 12, 1300], [46, 48, 12, 1300], [30, 30, 9, -900], [30, 66, 9, -900]] },
+  // 2.1.0, four more (TA-65)
+  { name: 'Uphill', par: 2, tee: [30, 90], cup: [42, 14], walls: [[36, 50, 60, 54]], sand: [], tilts: [[0, 22, 60, 82, 0, 380]] },
+  { name: 'Corner pocket', par: 2, tee: [8, 92], cup: [54, 8], walls: [[0, 24, 46, 28]], sand: [[50, 36, 60, 46]], hills: [[44, 11, 7, -1000]] },
+  { name: 'Ring road', par: 3, tee: [30, 92], cup: [30, 20], walls: [[18, 30, 42, 44]], sand: [[2, 30, 16, 44]], tilts: [[44, 26, 60, 48, 0, 300]] },
+  { name: 'Hill and dale', par: 2, tee: [14, 92], cup: [46, 10], walls: [], sand: [], hills: [[22, 72, 9, 1300], [30, 52, 9, -1100], [38, 32, 9, 1300]] },
 ].map((h) => ({
   ...h, tee: u(h.tee), cup: u(h.cup), walls: h.walls.map(u), sand: h.sand.map(u),
   // Each hill in units, with what its pull is worked out from: its radius squared, and 2.598k (the
