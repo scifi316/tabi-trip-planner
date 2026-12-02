@@ -88,6 +88,10 @@ A private, self-hosted web app for a group of friends travelling together: a sha
   - Unread counts on the Chat tab and each chat, and a "New messages" line. Messages typed offline wait and send when you reconnect, once each.
   - Notifications (lock screen too) for @mentions and replies by default; "every message" is a switch, merged per chat. Nothing is sent about a chat you have open.
   - Phones show the list, then the conversation full screen; computers show both side by side. 30 messages a minute per person; photos share a space cap (`CHAT_MEDIA_LIMIT_MB`).
+- [x] **Direct messages** (2.0): a chat between any two people on the trip (`dm:<lower id>-<higher id>`), only for those two: admins can't read them in the app either. Start one from **New** under Direct messages in Chat, or **Message** on a friend's card. Photos, GIFs, replies, reactions and games work as in group chats.
+  - Every message notifies the other person (merged if several come quickly), with its own **Direct messages** switch; nothing while the chat is open.
+  - Someone who leaves the trip: the other person keeps the chat to read, but can't send to it. Nothing new is stored for DMs: they're chat messages with their own chat id, so there's no migration.
+  - They're private in the app, not encrypted: whoever runs the server can read the database, as with every other chat.
 - [x] **Connect 4** (1.8.15, Pre 1.9), played inside a chat: challenge someone from the chat's games button or their friend card, and everyone in that chat can watch live. Only the two players move.
   - The server checks every move with the same rules module the app runs (`public/js/games/`), so nobody can play out of turn or on an out-of-date board; a move resent after a dropped connection lands once.
   - Each game has a card in its chat; the games list shows your turn, games being played, and recent results. Rematch, and the other player goes first.

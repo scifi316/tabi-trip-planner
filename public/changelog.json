@@ -2,6 +2,18 @@
   "about": "What's new in Tabi, newest first. Every release that changes package.json's version adds an entry here in the same pull request (test/changelog.test.mjs checks). Write changes for the people using the app, one short sentence each.",
   "releases": [
     {
+      "version": "2.0.0",
+      "date": "2026-12-02",
+      "tag": "2.0",
+      "changes": [
+        "Direct messages: chat with anyone on the trip, just the two of you. Nobody else can read them, admins included.",
+        "Start one from New in the Direct messages part of Chat, or Message on a friend’s card.",
+        "Photos, GIFs, replies, reactions and games all work in direct messages too.",
+        "You’re told about every direct message (a few at a time if they come quickly). It has its own switch in Notifications.",
+        "If someone leaves the trip, your messages with them stay for you to read."
+      ]
+    },
+    {
       "version": "1.10.0",
       "date": "2026-12-02",
       "changes": [

@@ -24,7 +24,10 @@ const playerId = (g, no) => (no === 1 ? g.first : second(g));
 const playerNo = (g, id) => (id === g.first ? 1 : isPlayer(g, id) ? 2 : 0);
 const toMove = (g) => (g.kind === 'pool' ? playerId(g, poolNow(g).next) : g.moves.length % 2 === 0 ? g.first : second(g));
 const newId = () => Math.random().toString(36).slice(2) + Date.now().toString(36);
-const chatName = (id) => (id === 'trip' ? 'Everyone' : state.chats.find((c) => c.id === id)?.name || 'a subgroup');
+const isDm = (id) => /^dm:/.test(id || '');
+const chatName = (id) => (id === 'trip' ? 'Everyone' : isDm(id) ? 'your messages' : state.chats.find((c) => c.id === id)?.name || 'a subgroup');
+// Who can watch, for the games list and the picker
+const watchLine = (id) => (isDm(id) ? 'Just the two of you.' : `In ${chatName(id)}. Anyone in this chat can watch.`);
 export const gameName = (g) => NAMES[g?.kind] || 'Game';
 
 // Pool: the table as it stands (the server's result for the newest shot), my unsent shot included
@@ -312,7 +315,7 @@ let lobby = null, lobbyChat = null, picking = false;
 export function openLobby(chat = 'trip') {
   if (lobby && !lobby.closed) lobby.close();
   lobbyChat = chat; picking = false;
-  lobby = openSheet({ title: 'Games', sub: `In ${chatName(chat)}. Anyone in this chat can watch.`, className: 'games-sheet', onClose: () => { lobby = null; } });
+  lobby = openSheet({ title: 'Games', sub: watchLine(chat), className: 'games-sheet', onClose: () => { lobby = null; } });
   lobby.body.addEventListener('click', onLobbyClick);
   renderLobby();
 }
@@ -387,7 +390,7 @@ let picker = null, pickerChat = null, pickerKind = null;
 export function openPicker(chat) {
   if (picker && !picker.closed) picker.close();
   pickerChat = chat; pickerKind = null;
-  picker = openSheet({ title: 'Play a game', sub: `In ${chatName(chat)}. Everyone here can watch.`, className: 'games-sheet g-picker', onClose: () => { picker = null; } });
+  picker = openSheet({ title: 'Play a game', sub: watchLine(chat), className: 'games-sheet g-picker', onClose: () => { picker = null; } });
   picker.body.addEventListener('click', onPickerClick);
   renderPicker();
 }

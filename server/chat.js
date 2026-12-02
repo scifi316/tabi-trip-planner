@@ -65,7 +65,7 @@ export function createChat({ db, now = Date.now, nameOf, activeUsers, membersOf,
   // The chats someone is in, with unread counts and the last message (for the list and badges)
   function listFor(userId) {
     // DMs show once they have a message (an empty one is made on the phone when you start it)
-    const dms = db.prepare("SELECT DISTINCT chat FROM chat_messages WHERE chat LIKE 'dm:' || ? || '-%' OR chat LIKE 'dm:%-' || ?").all(userId, userId)
+    const dms = db.prepare("SELECT DISTINCT chat FROM chat_messages WHERE chat LIKE 'dm:' || ? || '-%' OR chat LIKE 'dm:%-' || ?").all(String(userId), String(userId)) // as text: a number binds as 2.0
       .map((r) => r.chat).filter((c) => dmOther(c, userId));
     const chats = ['trip', ...db.prepare('SELECT subgroup_id FROM subgroup_members WHERE user_id = ?').all(userId).map((r) => `g:${r.subgroup_id}`), ...dms]
       .filter((c) => canSee(userId, c));
