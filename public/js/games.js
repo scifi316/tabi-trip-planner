@@ -109,9 +109,9 @@ function playerHtml(g, id) {
     const s = poolNow(g), no = playerNo(g, id), grp = pool.groupOf(s, no);
     const left = grp ? pool.left(s, grp).length : 0;
     const tag = won ? 'Won' : !grp ? 'Open table' : left ? `${left} left` : 'On the 8';
-    return `<div class="g-player${turn ? ' turn' : ''}${won ? ' won' : ''}"><span class="pool-chip ${grp ? groupName(grp) : 'open'}" title="${grp ? groupName(grp) : 'Open table'}"></span>${avatar(u)}<b>${esc(who(id))}</b><span class="g-tag">${tag}</span></div>`;
+    return `<div class="g-player${turn ? ' turn' : ''}${won ? ' won' : ''}"><span class="pool-chip ${grp ? groupName(grp) : 'open'}" title="${grp ? groupName(grp) : 'Open table'}"></span>${avatar(u)}<span class="g-who"><b>${esc(who(id))}</b><span class="g-tag">${tag}</span></span></div>`;
   }
-  return `<div class="g-player${turn ? ' turn' : ''}${won ? ' won' : ''}"><span class="disc ${pieceOf(g, id)}"></span>${avatar(u)}<b>${esc(who(id))}</b>${turn ? '<span class="g-tag">To play</span>' : won ? '<span class="g-tag">Won</span>' : ''}</div>`;
+  return `<div class="g-player${turn ? ' turn' : ''}${won ? ' won' : ''}"><span class="disc ${pieceOf(g, id)}"></span>${avatar(u)}<span class="g-who"><b>${esc(who(id))}</b>${turn ? '<span class="g-tag">To play</span>' : won ? '<span class="g-tag">Won</span>' : ''}</span></div>`;
 }
 
 function actionsHtml(g) {

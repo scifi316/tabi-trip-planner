@@ -124,3 +124,25 @@ test('whole games with spin: balls always end apart and on the table, every game
   }
   assert.ok(slowest < 250, `slowest shot ${slowest.toFixed(0)} ms`);
 });
+
+test('a ball rolled along a long cushion goes past the middle pocket (it used to always drop in); aimed in, it still drops', () => {
+  for (const p of [40, 90]) {
+    const b = empty(); b[0] = 40 * R; b[1] = R;
+    const r = P.simulate2(b, -P.speedOf2(p), 0, null);
+    assert.ok(!r.potted.some((x) => x.pocket === 1), `power ${p}: past the middle pocket`);
+  }
+  const b = empty(); b[0] = 50 * R; b[1] = R; b[18] = 40 * R; b[19] = R; // frozen on the rail, cue ball behind it
+  const r = P.simulate2(b, -P.speedOf2(70), 0, null);
+  assert.deepEqual(r.potted.find((x) => x.n === 9)?.pocket, 0, 'down the rail into the far corner');
+  for (const deg of [90, 60, 40]) {
+    const a = deg * Math.PI / 180, [px, py] = P.POCKETS[1];
+    const c = empty(); c[18] = Math.round(px - Math.cos(a) * 5 * R); c[19] = Math.round(py + Math.sin(a) * 5 * R);
+    c[0] = Math.round(px - Math.cos(a) * 12 * R); c[1] = Math.round(py + Math.sin(a) * 12 * R);
+    const ang = Math.atan2(py - c[1], px - c[0]), sp = P.speedOf2(45);
+    const s = P.simulate2(c, Math.round(Math.cos(ang) * sp), Math.round(Math.sin(ang) * sp), null);
+    assert.ok(s.potted.some((x) => x.n === 9 && x.pocket === 1), `${deg}° into the middle pocket`);
+  }
+  // Version 1 keeps its old pockets: games already going don't change
+  const v1 = empty(); v1[0] = 40 * R; v1[1] = R;
+  assert.ok(P.simulate(v1, -P.speedOf(40), 0).potted.some((x) => x.pocket === 1));
+});

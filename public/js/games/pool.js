@@ -431,13 +431,15 @@ export function simulate2(start, vx0, vy0, spin = null, { record = false } = {})
       x[n] += vx[n]; y[n] += vy[n];
       rx[n] = (rx[n] + sx[n]) | 0; ry[n] = (ry[n] + sy[n]) | 0;
     }
-    // Pockets (as version 1)
+    // Pockets (as version 1, except the middle pockets: a ball drops there only once it's into the
+    // mouth, so one rolling along the cushion goes past instead of always falling in)
     for (let n = 0; n < 16; n++) {
       if (!on[n]) continue;
       const px = x[n], py = y[n];
       if (px > 2 * R && px < L - 2 * R && py > 2 * R && py < W - 2 * R) continue;
       if (px < 0 || px > L || py < 0 || py > W || mouthOf(px, py)) { pot(n, nearestPocket(px, py)); continue; }
       for (let k = 0; k < 6; k++) {
+        if (k === 1 || k === 4) continue;
         const [qx, qy, qr] = POCKETS[k];
         if ((px - qx) ** 2 + (py - qy) ** 2 < qr * qr) { pot(n, k); break; }
       }

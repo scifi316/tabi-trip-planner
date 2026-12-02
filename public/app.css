@@ -1739,6 +1739,9 @@ button.c4-col:not([disabled]):hover .c4-cell.next, button.c4-col:focus-visible .
 .g-player > .disc { width: 14px; height: 14px; flex: none; }
 .g-player .avatar { width: 26px; height: 26px; font-size: 11px; flex: none; }
 .g-player b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The name on top and what's left or whose turn underneath, so a narrow phone never cuts the name to a letter */
+.g-who { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
+.g-who .g-tag { margin-left: 0; overflow: hidden; text-overflow: ellipsis; }
 .g-player.turn { border-color: var(--accent); background: var(--accent-soft); }
 .g-player.won { border-color: var(--c-confirmed); }
 .g-tag { margin-left: auto; font-size: 11.5px; font-weight: 700; color: var(--ink-2); white-space: nowrap; }
