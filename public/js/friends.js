@@ -147,7 +147,7 @@ async function renderFriend() {
     <section class="friend-section">
       <h3>${icon('game', 'small')} Play</h3>
       <p class="help">Challenge ${esc(u.name.split(' ')[0])} to a game in the trip chat, so everyone can watch.</p>
-      <div class="friend-play"><button class="btn" data-play="c4">${icon('game')}Connect 4</button><button class="btn" data-play="pool">${icon('game')}Pool</button></div>
+      <div class="friend-play"><button class="btn" data-play="c4">${icon('game')}Connect 4</button><button class="btn" data-play="pool">${icon('game')}Pool</button><button class="btn" data-play="golf">${icon('game')}Mini golf</button></div>
     </section>`;
 
   const b = friendSheet.body;

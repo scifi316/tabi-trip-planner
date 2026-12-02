@@ -102,6 +102,9 @@ A private, self-hosted web app for a group of friends travelling together: a sha
   - Each game keeps the physics it started with (`games.rules`): games from before 1.8.22 finish without spin; new games use version 2, which also keeps slow balls on a dead straight line.
   - Games → **Check pool on this phone** replays two recorded games, with spin and without, and shows their hashes, so testers can confirm their phone matches.
   - Live (1.10): while it's someone's shot, their opponent and everyone watching see the cue swing, pull back and the spin set as it happens. Only numbers go over the connection, at most about 20 a second, to people who can see the game's chat; nothing is stored.
+- [x] **Mini golf** (2.1), two players: six short holes (straight, a dogleg, a block, a zigzag, a bunker and a shelf, par 16). Players take turns putting on the same hole; the balls don't hit each other. A ball still out after 6 strokes is picked up and scores 6; whoever did better on a hole goes first on the next; fewest strokes after six holes wins, the same is a draw.
+  - Drag back from anywhere on the course and let go to putt (further = harder; let go where you started to cancel). Keyboard: arrows aim and set the power, Space putts. The putter's aim shows live to the other player and anyone watching, as in pool.
+  - Whole-number physics like pool (`public/js/games/golf.js`): straight walls square to the course, steady rolling resistance (more in sand), and the ball drops only if it's slow enough over the cup. The server checks each putt with the same rules; every phone rolls it to the same spot.
 - [x] **Game button by the message box** (1.10): like iMessage's apps. Pick Connect 4 or Pool and who to play, and the challenge goes into that conversation; or start Temari.
 - [x] **Temari** (1.10), one player: a chain of thread balls rolls along a stitched track towards a torii. Shoot balls in from the daruma; three or more of a colour come off, and when the colours either side of a gap match the chain rolls back for a combo. Three tracks, faster and with more colours each level.
   - Each colour also has its own thread pattern, so the balls can be told apart without colour. Touch to aim and let go to shoot, tap the daruma to swap; keyboard: arrows, Space, X.
@@ -263,6 +266,7 @@ public/            No-build PWA (plain ES modules)
   js/games/        Game rules shared with the server (connect4.js, pool.js) and the recorded pool game (pool-shots.js)
   js/poolview.js   Pool table: drawing, aiming, ball in hand, shots playing back;  js/poolcheck.js  Check pool on this phone
   js/temariview.js Temari: the board, controls and leaderboard (rules in js/games/temari.js)
+  js/golfview.js   Mini golf: the course, the slingshot putt, playback (rules in js/games/golf.js)
   js/android.js    The Android app: download, connect, admin upload
 android/           Tabi for Android (Kotlin): full-screen Tabi plus background location; see docs/ANDROID.md
 .github/workflows/android.yml  Builds the APK on GitHub

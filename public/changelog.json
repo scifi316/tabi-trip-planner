@@ -2,6 +2,16 @@
   "about": "What's new in Tabi, newest first. Every release that changes package.json's version adds an entry here in the same pull request (test/changelog.test.mjs checks). Write changes for the people using the app, one short sentence each.",
   "releases": [
     {
+      "version": "2.1.0",
+      "date": "2026-12-02",
+      "changes": [
+        "New: mini golf for two. Challenge someone from the game button by the message box, the games list or their card.",
+        "Six short holes with walls, a dogleg, a zigzag and a bunker. Take turns putting; fewest strokes after six holes wins.",
+        "Drag back from anywhere and let go to putt: the further you pull, the harder it goes. Everyone watching sees you line it up.",
+        "A ball that's still out after 6 strokes is picked up. Whoever did better on a hole goes first on the next."
+      ]
+    },
+    {
       "version": "2.0.0",
       "date": "2026-12-02",
       "tag": "2.0",

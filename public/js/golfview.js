@@ -1,0 +1,271 @@
+// Mini golf on screen (2.1): the hole on a canvas, the slingshot putt, playing back each putt, the
+// other player's aim as it happens, and the small picture for the games list and chat cards.
+// The rules are in games/golf.js.
+//
+// Putting: put a finger anywhere on the course and drag back, away from where you want the ball to
+// go; the further you pull, the harder the putt. Let go to putt; let go near where you started to
+// cancel. Keyboard: left and right aim, up and down set the power, Space putts.
+import * as G from './games/golf.js';
+
+const TAU = Math.PI * 2;
+export const BALL_COLOURS = ['#ffffff', '#ffc531']; // player 1, player 2
+const PULL_FULL = 0.36;   // dragging this share of the course's height is full power
+const MIN_POWER = 3;      // less than this is a cancel
+
+export function createGolfView(root, { onShoot, onAim, name = (p) => `Player ${p}`, mine = () => false } = {}) {
+  root.innerHTML = `
+    <div class="golf-hole" data-hole aria-live="polite"></div>
+    <div class="golf-stage">
+      <canvas class="golf-canvas" tabindex="0" aria-label="Mini golf course. Drag back from anywhere and let go to putt. Keyboard: left and right aim, up and down set the power, Space putts."></canvas>
+      <div class="golf-banner" data-banner hidden></div>
+    </div>
+    <p class="golf-help help" data-help></p>`;
+  const canvas = root.querySelector('canvas'), ctx = canvas.getContext('2d');
+  const stage = root.querySelector('.golf-stage'), banner = root.querySelector('[data-banner]');
+  const holeEl = root.querySelector('[data-hole]'), helpEl = root.querySelector('[data-help]');
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+  let g = null, info = { me: 0, myTurn: false };
+  let s = G.newGame(), shown = -1;   // the game as drawn, and how many putts that is
+  let anim = null, raf = 0, destroyed = false;
+  let drag = null, aimA = -Math.PI / 2, power = 0, keyAim = false;
+  let remote = null;                 // the other player's aim: { n, a, p, at }
+  let lay = null, bg = null, bannerTimer = 0;
+
+  // ---------- size ----------
+  function measure() {
+    const w = Math.max(160, stage.clientWidth || 300);
+    const vh = window.visualViewport?.height || innerHeight;
+    const wide = matchMedia('(min-width: 640px) and (orientation: landscape)').matches;
+    const hAvail = Math.max(260, vh - (wide ? 150 : 300));
+    const cw = Math.floor(Math.min(w, (hAvail * G.W) / G.H, 460));
+    const dpr = Math.min(3, window.devicePixelRatio || 1);
+    if (lay && lay.cw === cw && lay.dpr === dpr && lay.hole === s.hole) return;
+    lay = { cw, ch: Math.round((cw * G.H) / G.W), dpr, k: cw / G.W, hole: s.hole };
+    canvas.width = Math.round(lay.cw * dpr); canvas.height = Math.round(lay.ch * dpr);
+    canvas.style.width = `${lay.cw}px`; canvas.style.height = `${lay.ch}px`;
+    paintHole();
+    draw();
+  }
+  // The green, walls, sand and cup: drawn once per hole and size
+  function paintHole() {
+    const hole = G.HOLES[s.hole];
+    bg = document.createElement('canvas');
+    bg.width = canvas.width; bg.height = canvas.height;
+    const c = bg.getContext('2d'), k = lay.k * lay.dpr;
+    c.setTransform(k, 0, 0, k, 0, 0);
+    // Mown stripes
+    for (let i = 0; i * 8 * G.S < G.H; i++) { c.fillStyle = i % 2 ? '#3f9a4b' : '#46a553'; c.fillRect(0, i * 8 * G.S, G.W, 8 * G.S); }
+    for (const [x0, y0, x1, y1] of hole.sand) {
+      c.fillStyle = '#e8d6a4'; roundRect(c, x0, y0, x1 - x0, y1 - y0, 3 * G.S); c.fill();
+      c.fillStyle = 'rgba(150, 120, 60, .25)';
+      for (let x = x0 + G.S; x < x1; x += 2.2 * G.S) for (let y = y0 + G.S; y < y1; y += 2.2 * G.S) { c.beginPath(); c.arc(x + ((y / G.S) % 2) * 0.6 * G.S, y, 0.22 * G.S, 0, TAU); c.fill(); }
+    }
+    // Walls: wood, with a lighter top edge
+    const wall = (x0, y0, x1, y1) => {
+      c.fillStyle = '#7a4b25'; c.fillRect(x0, y0, x1 - x0, y1 - y0);
+      c.fillStyle = 'rgba(255, 255, 255, .14)'; c.fillRect(x0, y0, x1 - x0, Math.min(0.6 * G.S, y1 - y0));
+      c.strokeStyle = 'rgba(0, 0, 0, .3)'; c.lineWidth = 0.25 * G.S; c.strokeRect(x0, y0, x1 - x0, y1 - y0);
+    };
+    for (const r of hole.walls) wall(...r);
+    c.strokeStyle = '#7a4b25'; c.lineWidth = 1.4 * G.S; c.strokeRect(0.7 * G.S, 0.7 * G.S, G.W - 1.4 * G.S, G.H - 1.4 * G.S); // the frame
+    // Tee
+    c.fillStyle = 'rgba(255, 255, 255, .5)'; c.fillRect(hole.tee[0] - 2.4 * G.S, hole.tee[1] - 0.25 * G.S, 4.8 * G.S, 0.5 * G.S);
+    // Cup
+    const [cx, cy] = hole.cup;
+    c.fillStyle = '#5e9e63'; c.beginPath(); c.arc(cx, cy, G.CUP * 1.25, 0, TAU); c.fill();
+    c.fillStyle = '#111'; c.beginPath(); c.arc(cx, cy, G.CUP * 0.92, 0, TAU); c.fill();
+    c.strokeStyle = 'rgba(255, 255, 255, .7)'; c.lineWidth = 0.2 * G.S; c.beginPath(); c.arc(cx, cy, G.CUP * 0.92, 0, TAU); c.stroke();
+  }
+  function roundRect(c, x, y, w, h, r) { c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath(); }
+
+  // ---------- drawing ----------
+  const canShoot = () => !!g && info.myTurn && !anim && !G.over(s) && g.status === 'active' && !g.pending;
+  const ballOf = (p) => (anim && anim.p === p ? anim.pos : s.done[p - 1] ? null : s.at[p - 1]);
+  function draw() {
+    if (!lay || destroyed) return;
+    const c = ctx, k = lay.k * lay.dpr;
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    if (bg) c.drawImage(bg, 0, 0);
+    c.setTransform(k, 0, 0, k, 0, 0);
+    const hole = G.HOLES[s.hole];
+    // The flag, unless a ball is close to the cup
+    const near = [1, 2].some((p) => { const b = ballOf(p); return b && Math.hypot(b[0] - hole.cup[0], b[1] - hole.cup[1]) < 7 * G.S; });
+    if (!near) {
+      const [cx, cy] = hole.cup;
+      c.strokeStyle = '#eee'; c.lineWidth = 0.35 * G.S; c.beginPath(); c.moveTo(cx, cy); c.lineTo(cx, cy - 9 * G.S); c.stroke();
+      c.fillStyle = '#e5382e'; c.beginPath(); c.moveTo(cx, cy - 9 * G.S); c.lineTo(cx + 5 * G.S, cy - 7.5 * G.S); c.lineTo(cx, cy - 6 * G.S); c.closePath(); c.fill();
+    }
+    // The aim: mine while dragging (or by keyboard), or the other player's live
+    const turnP = s.next;
+    if (canShoot() && (drag || keyAim) && power >= MIN_POWER) drawAim(c, s.at[turnP - 1], aimA, power, false);
+    else if (!anim && remote && remote.n === shown && remote.p >= MIN_POWER && Date.now() - remote.at < 12000 && !s.done[turnP - 1]) drawAim(c, s.at[turnP - 1], remote.a, remote.p, true);
+    // Balls: the one to play on top
+    for (const p of turnP === 1 ? [2, 1] : [1, 2]) {
+      const b = ballOf(p);
+      if (!b) continue;
+      const shrink = anim && anim.p === p && anim.sinking ? Math.max(0.2, 1 - anim.sinking) : 1;
+      c.fillStyle = 'rgba(0, 0, 0, .28)'; c.beginPath(); c.arc(b[0] + 0.35 * G.S, b[1] + 0.45 * G.S, G.R * shrink, 0, TAU); c.fill();
+      const grad = c.createRadialGradient(b[0] - G.R * 0.35, b[1] - G.R * 0.4, G.R * 0.1, b[0], b[1], G.R * shrink);
+      grad.addColorStop(0, '#fff'); grad.addColorStop(1, p === 1 ? '#cfd3d6' : '#d99a00');
+      c.fillStyle = p === 1 ? grad : grad; c.beginPath(); c.arc(b[0], b[1], G.R * shrink, 0, TAU); c.fill();
+      c.fillStyle = BALL_COLOURS[p - 1]; c.globalAlpha = 0.55; c.beginPath(); c.arc(b[0], b[1], G.R * shrink * 0.7, 0, TAU); c.fill(); c.globalAlpha = 1;
+      if (p === turnP && canShoot() && !drag) { // my turn: a ring round my ball
+        c.strokeStyle = 'rgba(255, 255, 255, .85)'; c.lineWidth = 0.3 * G.S;
+        c.beginPath(); c.arc(b[0], b[1], G.R * 1.9, 0, TAU); c.stroke();
+      }
+    }
+  }
+  // A dotted line where the ball will start rolling, longer for harder putts, and the pulled-back band
+  function drawAim(c, b, a, p, faint) {
+    const len = (6 + (p / G.MAX_POWER) * 26) * G.S, dx = Math.cos(a), dy = Math.sin(a);
+    c.globalAlpha = faint ? 0.6 : 1;
+    c.strokeStyle = '#fff'; c.lineWidth = 0.45 * G.S; c.setLineDash([1.1 * G.S, 1.2 * G.S]); c.lineCap = 'round';
+    c.beginPath(); c.moveTo(b[0] + dx * G.R * 1.6, b[1] + dy * G.R * 1.6); c.lineTo(b[0] + dx * len, b[1] + dy * len); c.stroke();
+    c.setLineDash([]);
+    const ex = b[0] + dx * len, ey = b[1] + dy * len, hx = -dy, hy = dx, hs = 1.5 * G.S;
+    c.fillStyle = '#fff'; c.beginPath(); c.moveTo(ex + dx * hs, ey + dy * hs); c.lineTo(ex + hx * hs, ey + hy * hs); c.lineTo(ex - hx * hs, ey - hy * hs); c.closePath(); c.fill();
+    // The power, as a band behind the ball from green to red
+    const back = (2 + (p / G.MAX_POWER) * 10) * G.S;
+    c.strokeStyle = `hsl(${Math.round(120 - (p / G.MAX_POWER) * 120)}, 85%, 50%)`; c.lineWidth = 0.9 * G.S;
+    c.beginPath(); c.moveTo(b[0] - dx * G.R * 1.3, b[1] - dy * G.R * 1.3); c.lineTo(b[0] - dx * (G.R * 1.3 + back), b[1] - dy * (G.R * 1.3 + back)); c.stroke();
+    c.globalAlpha = 1;
+  }
+
+  // ---------- playing back a putt ----------
+  function play(prev, shot, then) {
+    const { s: after, r } = G.putt(prev, shot, { record: true });
+    const p = prev.next;
+    if (reduce.matches) { then(after); return; }
+    anim = { p, frames: r.frames, i: 0, pos: [r.frames[0], r.frames[1]], sunk: r.sunk, sinking: 0, start: performance.now() };
+    const tick = (t) => {
+      raf = 0;
+      if (destroyed || !anim) return;
+      const i = Math.min(r.frames.length / 2 - 1, Math.floor(((t - anim.start) / 1000) * 60));
+      anim.pos = [r.frames[2 * i], r.frames[2 * i + 1]];
+      if (i >= r.frames.length / 2 - 1) {
+        if (anim.sunk && anim.sinking < 1) { anim.sinking = Math.min(1, anim.sinking + 0.12); draw(); raf = requestAnimationFrame(tick); return; }
+        anim = null; then(after); return;
+      }
+      draw();
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+  }
+  function settle(next, { announce = true } = {}) {
+    const newHole = next.hole !== s.hole;
+    const lastP = next.last?.p;
+    s = next;
+    if (newHole) { lay = null; measure(); if (announce) say(holeTitle(s), 1400); }
+    else if (announce && next.last?.sunk) say(sunkText(next.last), 1300);
+    else if (announce && next.last?.picked) say(`${name(lastP)}: picked up after ${G.MAX_STROKES}`, 1300);
+    words();
+    draw();
+  }
+  const holeTitle = (t) => `Hole ${t.hole + 1}: ${G.HOLES[t.hole].name}, par ${G.HOLES[t.hole].par}`;
+  function sunkText(l) {
+    const par = G.HOLES[l.hole].par, d = l.strokes - par;
+    const word = l.strokes === 1 ? 'Hole in one!' : d <= -2 ? 'Eagle!' : d === -1 ? 'Birdie!' : d === 0 ? 'Par' : d === 1 ? 'Bogey' : `${l.strokes} strokes`;
+    return `${name(l.p)}: ${word}`;
+  }
+  function say(text, ms) {
+    banner.textContent = text; banner.hidden = false;
+    clearTimeout(bannerTimer); bannerTimer = setTimeout(() => { banner.hidden = true; }, ms);
+  }
+  function words() {
+    const hole = G.HOLES[s.hole];
+    holeEl.innerHTML = `<b>Hole ${s.hole + 1} of ${G.HOLES.length}</b><span>${hole.name} · par ${hole.par}</span>`;
+    helpEl.textContent = G.over(s) ? '' : canShoot() ? 'Drag back from anywhere, then let go to putt. Let go where you started to cancel.' : !g || g.status !== 'active' ? '' : '';
+  }
+
+  // ---------- from the game ----------
+  function update(game, opts) {
+    g = game; info = opts;
+    const all = g.moves.map((m) => m.m).concat(g.pending ? [g.pending.m] : []);
+    if (shown >= 0 && all.length === shown + 1 && !anim) {
+      const prev = G.current(all.slice(0, -1)), shot = G.parse(all.at(-1));
+      shown = all.length;
+      if (shot && !G.over(prev)) { s = prev; play(prev, shot, (next) => settle(next)); words(); return; }
+    }
+    if (anim && all.length === shown) { words(); return; } // a putt still playing: my own, now confirmed
+    if (all.length !== shown || shown < 0) {
+      cancelAnimationFrame(raf); anim = null;
+      const first = shown < 0;
+      shown = all.length;
+      const next = G.current(all);
+      if (first) { s = next; lay = null; measure(); } else settle(next, { announce: false });
+    }
+    words();
+    draw();
+  }
+  function setRemote(v) {
+    remote = !v || v.gone ? null : { n: v.n, a: +v.a || 0, p: +v.p || 0, at: Date.now() };
+    if (!anim) draw();
+  }
+
+  // ---------- putting ----------
+  function boardPoint(e) {
+    const r = canvas.getBoundingClientRect();
+    return [((e.clientX - r.left) / r.width) * G.W, ((e.clientY - r.top) / r.height) * G.H];
+  }
+  function tellAim() { onAim?.({ n: shown, a: Math.round(aimA * 1e4) / 1e4, p: Math.round(power) }); }
+  canvas.addEventListener('pointerdown', (e) => {
+    if (!canShoot()) return;
+    drag = { id: e.pointerId, from: boardPoint(e) };
+    keyAim = false; power = 0;
+    try { canvas.setPointerCapture(e.pointerId); } catch { /* gone */ }
+    e.preventDefault();
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const [x, y] = boardPoint(e), dx = drag.from[0] - x, dy = drag.from[1] - y;
+    const d = Math.hypot(dx, dy);
+    power = Math.min(G.MAX_POWER, (d / (G.H * PULL_FULL)) * G.MAX_POWER);
+    if (d > 0.5 * G.S) aimA = Math.atan2(dy, dx);
+    tellAim();
+    draw();
+  });
+  const release = (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    drag = null;
+    if (e.type === 'pointerup' && power >= MIN_POWER && canShoot()) shoot();
+    else { power = 0; tellAim(); draw(); }
+  };
+  canvas.addEventListener('pointerup', release);
+  canvas.addEventListener('pointercancel', release);
+  canvas.addEventListener('keydown', (e) => {
+    if (!canShoot()) return;
+    const k = e.key;
+    if (k === 'ArrowLeft' || k === 'ArrowRight') { keyAim = true; if (!power) power = 30; aimA += (k === 'ArrowRight' ? 1 : -1) * (e.shiftKey ? 0.01 : 0.05); }
+    else if (k === 'ArrowUp' || k === 'ArrowDown') { keyAim = true; power = Math.max(MIN_POWER, Math.min(G.MAX_POWER, (power || 30) + (k === 'ArrowUp' ? 4 : -4))); }
+    else if ((k === ' ' || k === 'Enter') && keyAim && power >= MIN_POWER) { shoot(); e.preventDefault(); return; }
+    else return;
+    e.preventDefault(); tellAim(); draw();
+  });
+  function shoot() {
+    const m = Math.max(Math.abs(Math.cos(aimA)), Math.abs(Math.sin(aimA)));
+    const shot = { x: Math.round((Math.cos(aimA) / m) * G.DIR_MAX), y: Math.round((Math.sin(aimA) / m) * G.DIR_MAX), p: Math.max(1, Math.min(G.MAX_POWER, Math.round(power))) };
+    power = 0; keyAim = false;
+    if (G.parse(shot)) onShoot?.(shot);
+  }
+
+  const ro = new ResizeObserver(() => measure());
+  ro.observe(stage);
+  return {
+    update, remote: setRemote,
+    get busy() { return !!anim; },
+    get state() { return s; },
+    get aim() { return aimA; },
+    get power() { return power; },
+    get watching() { return remote && remote.n === shown && remote.p >= MIN_POWER ? { a: remote.a, p: remote.p } : null; },
+    destroy() { destroyed = true; cancelAnimationFrame(raf); clearTimeout(bannerTimer); ro.disconnect(); },
+  };
+}
+
+// ---------- the small picture for lists and chat cards ----------
+export function miniCourse(s) {
+  const h = G.HOLES[s.hole], f = (v) => (v / G.S).toFixed(1);
+  const rects = h.walls.map(([x0, y0, x1, y1]) => `<rect x="${f(x0)}" y="${f(y0)}" width="${f(x1 - x0)}" height="${f(y1 - y0)}" fill="#7a4b25"/>`).join('');
+  const sand = h.sand.map(([x0, y0, x1, y1]) => `<rect x="${f(x0)}" y="${f(y0)}" width="${f(x1 - x0)}" height="${f(y1 - y0)}" rx="3" fill="#e8d6a4"/>`).join('');
+  const balls = [1, 2].filter((p) => !s.done[p - 1]).map((p) => `<circle cx="${f(s.at[p - 1][0])}" cy="${f(s.at[p - 1][1])}" r="2" fill="${BALL_COLOURS[p - 1]}" stroke="rgba(0,0,0,.35)" stroke-width=".5"/>`).join('');
+  return `<svg class="golf-mini" viewBox="0 0 60 100" aria-hidden="true"><rect width="60" height="100" rx="4" fill="#43a050"/>${sand}${rects}<circle cx="${f(h.cup[0])}" cy="${f(h.cup[1])}" r="2.2" fill="#111"/>${balls}<rect x=".8" y=".8" width="58.4" height="98.4" rx="3.5" fill="none" stroke="#7a4b25" stroke-width="1.6"/></svg>`;
+}
