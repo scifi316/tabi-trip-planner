@@ -92,6 +92,26 @@ export function createAuth({ db, env = process.env, trustProxy = false }) {
       return { user, hash, refreshCookie };
     },
 
+    // Is this session still signed in? For live connections, which only show their cookie once, when they
+    // open (TA-42). Revoking a session removes it from the cache, so this is a map lookup almost always.
+    alive(hash) {
+      if (!hash) return false;
+      const t = Date.now();
+      let entry = cache.get(hash);
+      if (!entry || t - entry.checkedAt > CACHE_MS) {
+        const s = db.prepare('SELECT user_id, last_seen FROM sessions WHERE token_hash = ?').get(hash);
+        if (!s || t - s.last_seen > SESSION_DAYS * DAY) { cache.delete(hash); return false; }
+        entry = { userId: s.user_id, checkedAt: t, lastSeen: s.last_seen };
+        cache.set(hash, entry);
+      }
+      // An app that's open counts as using it: slide the expiry as resolve() does, at most twice a day
+      if (!entry.lastSeen || t - entry.lastSeen > DAY / 2) {
+        db.prepare('UPDATE sessions SET last_seen = ? WHERE token_hash = ?').run(t, hash);
+        entry.lastSeen = t;
+      }
+      return true;
+    },
+
     revoke(hash) { db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(hash); cache.delete(hash); },
     revokeUser(userId, exceptHash) {
       for (const s of db.prepare('SELECT token_hash FROM sessions WHERE user_id = ?').all(userId)) {

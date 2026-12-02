@@ -2,13 +2,15 @@
 // Text, photos, GIFs (KLIPY search, or a GIF from your phone), replies, @mentions and emoji reactions.
 // Messages typed offline wait in the outbox and go when you reconnect.
 import { state, on, op, emit, wsSend, chatBox, chatMerge, userById, groupById } from './store.js';
-import { $, esc, icon, avatar, toast, openSheet, confirmSheet, uid, debounce } from './ui.js';
+import { $, esc, icon, avatar, cssColor, toast, openSheet, confirmSheet, uid, debounce } from './ui.js';
 import { emojiHtml, withEmojis, openEmojiPicker, isCustom } from './emoji.js';
 import { reactionSet } from './reactions.js';
 import { meButton, currentTab } from './main.js';
 import { wideScreen, markRead as markNotifsRead } from './notifications.js';
 import { decodeImage, shrinkImage } from './photos.js';
 import { photoZoom, openOnPinch } from './photozoom.js';
+import { meetupChatHtml, openFromChat } from './meetups.js';
+import { cardHtml, onCardClick, openLobby, waitingOnMe } from './games.js';
 
 const PAGE = 40;
 const GROUP_GAP = 5 * 60e3;   // messages closer than this from the same person share one name/avatar
@@ -50,6 +52,7 @@ export function preview(m) {
   if (m.kind === 'deleted') return 'Message deleted';
   if (m.kind === 'photo') return `📷 ${m.text || (m.media?.gif ? 'GIF' : 'Photo')}`;
   if (m.kind === 'gif') return 'GIF';
+  if (m.kind === 'game') return `🎮 ${m.text || 'A game'}`;
   return String(m.text || '').replace(/\s+/g, ' ');
 }
 
@@ -87,7 +90,7 @@ function bigEmoji(text) {
 function quoteHtml(m) {
   if (!m.replyTo) return '';
   const q = chatBox(m.chat).list.find((x) => x.id === m.replyTo) || quoted.get(m.replyTo);
-  return `<button class="msg-quote" data-jump="${m.replyTo}" style="--q:${q ? esc(userById(q.by)?.color || 'var(--ink-3)') : 'var(--ink-3)'}">
+  return `<button class="msg-quote" data-jump="${m.replyTo}" style="--q:${q ? cssColor(userById(q.by)?.color) : 'var(--ink-3)'}">
     <b>${q ? esc(nameOf(q.by)) : 'Earlier message'}</b><span>${q ? (q.kind === 'photo' && q.media ? `<img src="${esc(q.media.thumb)}" alt="">` : '') + withEmojis(preview(q).slice(0, 140)) : 'Not loaded'}</span></button>`;
 }
 const quoted = new Map(); // reply targets older than what's loaded
@@ -122,10 +125,11 @@ function msgHtml(m, { first, last }) {
   const status = m.failed ? `<button class="msg-retry" data-retry>${icon('restore', 'small')}Not sent. Tap to try again</button>`
     : m.pending ? `<span class="msg-time" aria-label="Sending">${icon('clock', 'small')}</span>` : `<time class="msg-time" datetime="${new Date(m.at).toISOString()}">${time(m.at)}</time>`;
   const body = del ? `<div class="bubble deleted">${icon('trash', 'small')}${mine ? 'You deleted this message' : 'Message deleted'}</div>`
+    : m.kind === 'game' ? `<div class="bubble k-game">${cardHtml(m)}${status}</div>`
     : `<div class="bubble k-${m.kind}${big ? ' big' : ''}${m.media && !m.text ? ' bare' : ''}${(m.mentions || []).includes(meId()) ? ' at-me' : ''}">
-        ${quoteHtml(m)}${mediaHtml(m)}${m.text && m.kind !== 'gif' ? `<div class="msg-text">${big ? withEmojis(m.text) : richText(m)}</div>` : ''}${status}</div>`;
+        ${quoteHtml(m)}${mediaHtml(m)}${m.kind === 'meetup' && m.meetup ? meetupChatHtml(m) : m.text && m.kind !== 'gif' ? `<div class="msg-text">${big ? withEmojis(m.text) : richText(m)}</div>` : ''}${status}</div>`;
   return `<div class="msg${mine ? ' mine' : ''}${first ? ' first' : ''}${last ? ' last' : ''}${m.pending ? ' pending' : ''}" data-id="${m.id || ''}" data-cid="${esc(m.clientId || '')}">
-    ${!mine && first ? `<div class="msg-name" style="--c:${esc(u?.color || 'var(--ink-2)')}">${esc(nameOf(m.by))}</div>` : ''}
+    ${!mine && first ? `<div class="msg-name" style="--c:${cssColor(u?.color, 'var(--ink-2)')}">${esc(nameOf(m.by))}</div>` : ''}
     <div class="msg-row">
       ${mine ? '' : last ? `<span class="msg-av">${avatar(u)}</span>` : '<span class="msg-av"></span>'}
       <div class="msg-col">${body}${del ? '' : reactionsHtml(m)}</div>
@@ -256,7 +260,10 @@ function renderList() {
   const r = root();
   if (!r?.firstElementChild) return;
   const total = state.chats.reduce((a, c) => a + (c.unread || 0), 0);
-  r.querySelector('[data-head]').innerHTML = `${meButton()}<div class="grow"><h1>Chat</h1><div class="sub">${total ? `${total} unread` : state.conn === 'online' ? 'Everyone on the trip, and your subgroups' : 'Offline. Messages send when you reconnect'}</div></div>`;
+  const myGames = waitingOnMe();
+  r.querySelector('[data-head]').innerHTML = `${meButton()}<div class="grow"><h1>Chat</h1><div class="sub">${total ? `${total} unread` : state.conn === 'online' ? 'Everyone on the trip, and your subgroups' : 'Offline. Messages send when you reconnect'}</div></div>
+    <button class="icon-btn games-btn" data-games-all aria-label="Games${myGames ? `: ${myGames} waiting for you` : ''}" data-tip="Games: Connect 4 and pool with anyone on the trip">${icon('game')}${myGames ? `<span class="games-badge num">${myGames}</span>` : ''}</button>`;
+  r.querySelector('[data-games-all]').onclick = () => openLobby('trip');
   const list = [...state.chats].sort((a, b) => (a.id === 'trip' ? -1 : b.id === 'trip' ? 1 : (b.last?.at || 0) - (a.last?.at || 0)));
   r.querySelector('[data-list]').innerHTML = list.length ? list.map((c) => {
     const pend = chatBox(c.id).list.filter((x) => !x.id);
@@ -265,7 +272,7 @@ function renderList() {
       ${roundel(c.id)}
       <span class="chat-row-main"><span class="chat-row-top"><b>${esc(c.name)}</b><time>${esc(shortWhen(last?.at))}</time></span>
         <span class="chat-row-last">${last ? `${last.by === meId() ? 'You' : esc(userById(last.by)?.name?.split(' ')[0] || 'Someone')}: ${withEmojis(preview(last).slice(0, 90))}`
-          : `<i>${c.id === 'trip' ? 'Say hello to the group' : `${c.members.length} people. Nothing yet`}</i>`}</span></span>
+          : `<i>${c.id === 'trip' ? 'Say hello to the group' : `${c.members.length} ${c.members.length === 1 ? 'person' : 'people'}. Nothing yet`}</i>`}</span></span>
       ${c.unread ? `<span class="chat-unread num" aria-label="${c.unread} unread">${c.unread > 99 ? '99+' : c.unread}</span>` : ''}</button>`;
   }).join('') : `<p class="chat-none">${state.conn === 'online' ? 'Loading chats…' : 'Chats appear once you’re connected.'}</p>`;
 }
@@ -287,10 +294,12 @@ function renderHead() {
     <button class="icon-btn convo-back" data-back aria-label="All chats">${icon('chevron-left')}</button>
     ${roundel(c.id, 'big')}
     <button class="convo-title" data-members aria-label="${esc(c.name)}: who’s in this chat"><b>${esc(c.name)}</b>
-      <span class="sub">${others.length ? `You, ${esc(names)}` : 'Just you so far'}${live ? ` · <span class="live">${live} online</span>` : ''}</span></button>`;
+      <span class="sub">${others.length ? `You, ${esc(names)}` : 'Just you so far'}${live ? ` · <span class="live">${live} online</span>` : ''}</span></button>
+    <button class="icon-btn games-btn" data-games aria-label="Games in this chat${waitingOnMe(c.id) ? `: ${waitingOnMe(c.id)} waiting for you` : ''}" data-tip="Games in this chat">${icon('game')}${waitingOnMe(c.id) ? `<span class="games-badge num">${waitingOnMe(c.id)}</span>` : ''}</button>`;
   const h = root().querySelector('[data-chead]');
   h.querySelector('[data-back]').onclick = () => { if (pushedHistory) history.back(); else closeConvo(); };
   h.querySelector('[data-members]').onclick = () => membersSheet(c);
+  h.querySelector('[data-games]').onclick = () => openLobby(c.id);
   h.style.setProperty('--chat-line', colorOf(c.id));
 }
 function membersSheet(c) {
@@ -431,7 +440,10 @@ on('chats', () => {
 on('users', () => { if (openId && root()?.firstElementChild) { renderHead(); renderMsgs(); } });
 on('subgroups', () => root()?.firstElementChild && renderList());
 on('emojis', () => openId && renderMsgs());
+on('meetups', () => openId && root()?.firstElementChild && renderMsgs()); // a meet-up card's countdown and status
 on('conn', () => root()?.firstElementChild && renderList());
+// A game changed: its card in the chat, and the games badges
+on('games', () => { if (!root()?.firstElementChild) return; renderList(); if (openId) { renderHead(); renderMsgs(); } });
 
 // ---------- tapping on messages ----------
 function msgById(el) {
@@ -443,9 +455,12 @@ function onMsgClick(e) {
   if (!el || Date.now() - pressedAt < 600) return;
   const m = msgById(el);
   if (!m) return;
+  if (!e.target.closest('[data-act], [data-rx]') && onCardClick(e)) return; // a game's card
   const rx = e.target.closest('[data-rx]');
   if (rx) return react(m, rx.dataset.rx, !(m.reactions?.[rx.dataset.rx] || []).includes(meId()));
   if (e.target.closest('[data-act]')) return openActions(el);
+  const mu = e.target.closest('[data-meetup]');
+  if (mu) return openFromChat(mu.dataset.meetup);
   if (e.target.closest('[data-photo], [data-gif]')) return openPhoto(m);
   if (e.target.closest('[data-retry]')) { delete m.failed; op('chat.send', { chat: m.chat, clientId: m.clientId, text: m.text, replyTo: m.replyTo, ...(m.kind === 'gif' ? { gif: { ...m.media, title: m.text } } : {}) }); return renderMsgs(); }
   const j = e.target.closest('[data-jump]');

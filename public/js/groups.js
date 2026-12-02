@@ -105,11 +105,8 @@ export function openGroupEditor(g) {
     draft.name = s.el.querySelector('[data-name]').value.trim();
     if (!draft.name) { toast('Give the subgroup a name.'); return; }
     if (draft.endDay && draft.startDay && draft.endDay < draft.startDay) { toast('The last day has to be on or after the first day.'); return; }
-    // Someone can only be in one subgroup at a time: take new members out of overlapping groups.
-    for (const id of draft.memberIds) {
-      const other = otherGroupOf(id);
-      if (other) op('group.member', { id: other.id, userId: id, on: false });
-    }
+    // Someone can only be in one subgroup at a time: the server takes new members out of overlapping
+    // subgroups as it saves this one (#52), in one step, so nothing half-done is left if this goes offline
     op('group.save', { group: { ...draft, endDay: draft.endDay || draft.startDay } });
     toast(isNew ? `${draft.name} created` : 'Subgroup saved');
     s.close();

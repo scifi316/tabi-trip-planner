@@ -23,11 +23,16 @@ export function initials(name = '?') {
   const s = parts.length > 1 ? parts[0][0] + parts[1][0] : String(name).slice(0, 2);
   return s.toUpperCase();
 }
+// A person's colour, safe to put in a style attribute: #rrggbb or the fallback. Escaping alone isn't
+// enough there, since a "colour" like "red;position:fixed;inset:0" is plain CSS (TA-41). The server
+// only stores #rrggbb now; this also covers a backup server still on older code.
+export const cssColor = (c, fallback = 'var(--ink-3)') => (typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c) ? c : fallback);
+
 export function avatar(user, cls = '') {
   if (!user) return `<span class="avatar ${cls}" style="background:var(--surface-3);color:var(--ink-2)">?</span>`;
   // Initials sit underneath the photo, so a photo that fails to load falls back to them.
   const photo = user.avatar ? `<img src="${esc(user.avatar)}" alt="" loading="lazy" decoding="async" onerror="this.remove()">` : '';
-  return `<span class="avatar ${cls}" style="background:${esc(user.color)}" title="${esc(user.name)}">${esc(initials(user.name))}${photo}</span>`;
+  return `<span class="avatar ${cls}" style="background:${cssColor(user.color)}" title="${esc(user.name)}">${esc(initials(user.name))}${photo}</span>`;
 }
 
 export function uid() {

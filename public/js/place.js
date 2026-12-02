@@ -128,6 +128,7 @@ function render() {
       <a class="btn" href="${googleDirections(p, 'walking')}" target="_blank" rel="noopener">${icon('walk')}Walk there</a>
       <a class="btn" href="${googlePlace(p)}" target="_blank" rel="noopener">${icon('external')}Google Maps</a>
       <button class="btn" data-show>${icon('pin')}Show on map</button>
+      <button class="btn" data-meet>${icon('flag')}Meet here</button>
     </div>
 
     <label class="field"><span>Notes</span>
@@ -141,6 +142,7 @@ function render() {
     </div>`;
 
   const b = sheet.body;
+  b.querySelector('[data-meet]')?.addEventListener('click', () => { sheet.close(); emit('meet-here', { name: p.name, lat: p.lat, lng: p.lng }); }); // TA-38
   const update = (patch) => op('place.update', { id: p.id, patch });
 
   // Moving to another day appends it to the end of that day's line

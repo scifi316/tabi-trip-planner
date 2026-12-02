@@ -57,7 +57,7 @@ A private, self-hosted web app for a group of friends travelling together: a sha
 - [x] Status filters: Confirmed, Maybe, Suggested, Visited, Missed (computed automatically, plus Skipped) and Vetoed.
 - [x] Reorder each day's plan. Setting a time slots a stop in among the other timed stops.
 - [x] Votes: want to go, not keen, or veto.
-  - Veto rules: one veto removes a place, a majority is needed, or a veto counts as a "no".
+  - Veto rules: one veto removes a place, a majority of the people in the trip is needed, or a veto counts as a "no".
   - Optional auto-confirm once a set number of people want to go.
 - [x] **Everyone can add and remove places.** Removing asks for confirmation. Removed places move to **Previously interested**, which only admins see; admins can bring them back or delete them for good.
 - [x] Directions open in Google Maps (transit or walking), so no paid APIs are needed.
@@ -88,6 +88,15 @@ A private, self-hosted web app for a group of friends travelling together: a sha
   - Unread counts on the Chat tab and each chat, and a "New messages" line. Messages typed offline wait and send when you reconnect, once each.
   - Notifications (lock screen too) for @mentions and replies by default; "every message" is a switch, merged per chat. Nothing is sent about a chat you have open.
   - Phones show the list, then the conversation full screen; computers show both side by side. 30 messages a minute per person; photos share a space cap (`CHAT_MEDIA_LIMIT_MB`).
+- [x] **Connect 4** (1.8.15, Pre 1.9), played inside a chat: challenge someone from the chat's games button or their friend card, and everyone in that chat can watch live. Only the two players move.
+  - The server checks every move with the same rules module the app runs (`public/js/games/`), so nobody can play out of turn or on an out-of-date board; a move resent after a dropped connection lands once.
+  - Each game has a card in its chat; the games list shows your turn, games being played, and recent results. Rematch, and the other player goes first.
+- [x] **Pool** (1.8.17, Pre 1.9): 8-ball, challenged and watched in a chat the same way as Connect 4. Everyone in the chat sees each shot play out.
+  - Controls like GamePigeon's 8-ball (1.8.22): slide anywhere on the table to swing the cue round the cue ball (a tap points it at the spot), fine-tune with the wheel under the table, then pull the cue stick beside the table down and let go. Only a pull that started on the stick shoots; sliding it back to the top or a second finger cancels. Keyboard: arrows aim and set the power, Enter shoots.
+  - Spin (1.8.22): the cue ball under the table sets where the cue hits. High follows through, low draws back, and the sides bend the bounce off a cushion. Fouls (cue ball potted, no ball hit, wrong ball first, no cushion after the hit) give the other player ball in hand.
+  - The physics uses whole numbers only, so every phone and the server get the same result. The server's result is the one that counts: a phone that replays a shot differently switches to it and reports it under App errors in the developer console.
+  - Each game keeps the physics it started with (`games.rules`): games from before 1.8.22 finish without spin; new games use version 2, which also keeps slow balls on a dead straight line.
+  - Games → **Check pool on this phone** replays two recorded games, with spin and without, and shows their hashes, so testers can confirm their phone matches.
 - [x] Always-on sharing through the free **OwnTracks** app (built-in endpoint). Friends also show up inside OwnTracks.
   - Settings shows what Tabi last heard from OwnTracks for you:
     - **Working**, with the time, battery and accuracy
@@ -112,6 +121,7 @@ A private, self-hosted web app for a group of friends travelling together: a sha
   - admins only: someone removes a place, so it can be brought back from Previously interested
   - someone sends you an emoji reaction
   - chat: someone @mentions you or replies to you; optionally every message
+  - games: a challenge, your turn and how it ended (not while that game is on screen)
   - picture a day: someone adds a photo, and the evening reminder
 
   Unread ones show as a red **!** on your picture, and as a badge on the home-screen icon where the phone supports it. Tap your picture to read them; tapping one takes you to the place, expense, subgroup or person. Repeats of the same thing within 15 minutes update one notification instead of piling up.
@@ -122,7 +132,7 @@ A private, self-hosted web app for a group of friends travelling together: a sha
 ### Getting places in
 - [x] Google **My Maps**, by share link or KML/KMZ export. Layers are mapped to days automatically ("Day 2", "3/14", "2日目").
 - [x] Links from Google Maps (including `maps.app.goo.gl`), Apple Maps and OpenStreetMap, plus `geo:` URIs and raw coordinates.
-- [x] Google Takeout saved places (GeoJSON or CSV), GPX and CSV files.
+- [x] Google Takeout saved places (GeoJSON or CSV), GPX, CSV and TSV files.
 - [x] Places already in the trip are detected and skipped.
 
 ### App
@@ -185,7 +195,6 @@ Updates never touch your data: the database stays on the server's disk outside t
 
 Ideas, roughly in priority order:
 
-- [ ] **Games**: Connect 4 and pool against each other, with spectators. Feasible too (pool needs deterministic physics); see [docs/FEASIBILITY.md](docs/FEASIBILITY.md).
 - [ ] **Notification digests**: a quieter mode that bundles plan changes into one notification a day.
 - [ ] **Show balances in each person's home currency** (USD, EUR and so on) alongside yen, using the converter's saved home currency.
 - [ ] **Better receipt reading**: try a cloud OCR option for faded thermal receipts, and recognise the tax-rate markers on Japanese receipts (※ and 軽 for the 8% rate) to split tax exactly.
@@ -215,6 +224,7 @@ server/ready.js    Ready for Japan: each person's setup checks, and what each ph
 server/push.js     Web Push: encryption (RFC 8291) and signing (RFC 8292) with Node’s own crypto, no extra dependencies
 server/images.js   Reads image sizes from file headers (profile photo checks)
 server/chat.js     Group chat: who's in which chat, messages, mentions, reactions, unread counts
+server/games.js    Games: challenges, moves checked with the shared rules, rematches, who can watch
 server/apk.js      The uploaded Android app: version and signing key read from the APK
 server/money.js    Expense validation;  server/links.js  map-link parsing;  server/db.js  schema
 public/            No-build PWA (plain ES modules)
@@ -239,6 +249,9 @@ public/            No-build PWA (plain ES modules)
   js/leaveby.js    Leave-by times and the card's words (no DOM, tested in Node)
   js/emoji.js      Custom emojis: editor and picker
   js/chat.js       Group chat: list, conversation, photos, KLIPY GIFs, mentions
+  js/games.js      Games: the board, the games list for a chat, cards in the chat
+  js/games/        Game rules shared with the server (connect4.js, pool.js) and the recorded pool game (pool-shots.js)
+  js/poolview.js   Pool table: drawing, aiming, ball in hand, shots playing back;  js/poolcheck.js  Check pool on this phone
   js/android.js    The Android app: download, connect, admin upload
 android/           Tabi for Android (Kotlin): full-screen Tabi plus background location; see docs/ANDROID.md
 .github/workflows/android.yml  Builds the APK on GitHub
@@ -250,6 +263,7 @@ docs/HOSTING.md    Domain, private link, DigitalOcean, home backup, failover run
 docs/ANDROID.md    The Android app: installing, signing, publishing updates
 docs/DEVELOPMENT.md  The dev stack: production's setup on your computer, for trying pull requests
 dev/               The dev stack's scripts (stand-ins for Cloudflare and R2, demo trip, failover drill)
+dev/pool-shots.mjs Records the pool game the hash check replays (with dev/pool-bot.mjs, a simple player)
 docs/FEASIBILITY.md  Group chat, Connect 4 and pool: what they'd take
 ```
 

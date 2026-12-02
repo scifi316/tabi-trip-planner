@@ -12,6 +12,7 @@
   --c-missed: #E60012;    /* Marunouchi */
   --c-skipped: #E60012;
   --c-vetoed: #9CAEB7;    /* Hibiya */
+  --c-meet: #B6007A;      /* Oedo: meet-up pins (TA-38) */
 
   --r-s: 8px;
   --r-m: 14px;
@@ -61,6 +62,7 @@
   --accent-ink: #14171C;
   --accent-soft: #2A3350;
   --danger: #FF6B6B;
+  --c-meet: #E86AB8;
   --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 6px 18px rgba(0, 0, 0, .35);
   --shadow-lift: 0 10px 40px rgba(0, 0, 0, .55);
   --scrim: rgba(0, 0, 0, .5);
@@ -1266,6 +1268,105 @@ button.emoji-cell:hover { background: var(--surface-3); }
   .screen-map.has-leave .follow-chip { top: calc(var(--safe-t) + 54px); }
 }
 
+/* ---------- meet-up pins (TA-38) ----------
+   A meet-up wears the Oedo line's magenta, the colour no other part of the map uses: a flag pin that is
+   never clustered, and a banner at the top of Map that counts down. The banner sits above the leave-by
+   card; whatever is under them moves down by their heights. */
+.meet-card {
+  position: absolute; z-index: 5; top: calc(var(--safe-t) + 104px); left: 10px; right: 62px; max-width: 460px;
+  display: flex; flex-direction: column; gap: 8px; padding: 10px 10px 10px 12px; border-radius: var(--r-l);
+  background: var(--surface); color: var(--ink); box-shadow: var(--shadow); border-left: 5px solid var(--c-meet);
+}
+.meet-card[hidden] { display: none; }
+.screen-map.has-meet .leave-card { top: calc(var(--safe-t) + 112px + var(--meet-h, 150px)); }
+.screen-map.has-meet .follow-chip { top: calc(var(--safe-t) + 112px + var(--meet-h, 150px)); }
+.screen-map.has-meet.has-leave .follow-chip { top: calc(var(--safe-t) + 120px + var(--meet-h, 150px) + var(--leave-h, 70px)); }
+.meet-top { display: flex; align-items: center; gap: 10px; }
+.meet-ico, .meet-badge { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 12px; background: var(--c-meet); color: #fff; }
+.meet-badge { width: 44px; height: 44px; border-radius: 14px; }
+.meet-badge.small { width: 30px; height: 30px; border-radius: 10px; }
+.meet-ico .i, .meet-badge .i { width: 20px; height: 20px; stroke-width: 2.2; }
+.meet-badge.small .i { width: 16px; height: 16px; }
+.meet-card[data-when="now"] .meet-ico { animation: meet-now 1.6s var(--ease) infinite; }
+@keyframes meet-now { 50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--c-meet) 22%, transparent); } }
+@media (prefers-reduced-motion: reduce) { .meet-card[data-when="now"] .meet-ico { animation: none; } }
+.meet-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; border: 0; padding: 0; background: none; color: inherit; text-align: left; cursor: pointer; }
+.meet-title { font-size: 16px; font-weight: 700; line-height: 1.25; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.meet-main { font-size: 13.5px; line-height: 1.3; color: var(--ink-2); }
+.meet-card[data-when="soon"] .meet-main, .meet-card[data-when="now"] .meet-main { color: var(--c-meet); font-weight: 700; }
+.meet-side { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.meet-side .btn .i { width: 16px; height: 16px; }
+.meet-people { display: flex; align-items: center; gap: 10px; min-width: 0; border: 0; padding: 0 0 0 2px; background: none; color: inherit; text-align: left; cursor: pointer; }
+.meet-avs { display: flex; flex: none; }
+.meet-av { position: relative; display: inline-grid; flex: none; border-radius: 50%; box-shadow: 0 0 0 2px var(--surface); }
+.meet-avs .meet-av + .meet-av { margin-left: -3px; }
+.meet-av .avatar { width: 28px; height: 28px; font-size: 10px; letter-spacing: -.02em; }
+.meet-av::after { content: ""; position: absolute; right: -2px; bottom: -2px; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--surface); background: var(--surface-3); }
+.meet-av.st-coming::after { background: var(--c-suggested); }
+.meet-av.st-late::after { background: var(--c-maybe); }
+.meet-av.st-here::after { background: var(--c-confirmed); }
+.meet-av.st-cant { opacity: .45; }
+.meet-av.st-cant::after { background: var(--c-vetoed); }
+.meet-more { align-self: center; margin-left: 4px; font-size: 12px; font-weight: 700; color: var(--ink-2); }
+.meet-tally { min-width: 0; font-size: 13px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.meet-row { display: flex; align-items: center; gap: 8px; }
+.meet-row .seg { flex: 1; }
+.meet-row .seg button { min-height: 32px; padding: 4px 6px; font-size: 13px; }
+.meet-row .seg button[aria-pressed="true"] { color: var(--c-meet); }
+.meet-late { display: flex; flex: 1; gap: 6px; align-items: center; }
+.meet-late .btn.small { flex: 1; min-width: 0; padding: 0 6px; }
+.meet-you-here { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 700; color: var(--c-confirmed); }
+.meet-next { align-self: flex-start; padding: 0; font-size: 13px; color: var(--ink-2); }
+.meet-card.small { right: auto; padding: 0; border-left: 0; border-radius: 999px; }
+.meet-pill { display: flex; align-items: center; gap: 6px; height: 36px; padding: 0 10px 0 12px; border: 0; border-radius: 999px; background: none; color: var(--ink); font-size: 13.5px; font-weight: 700; white-space: nowrap; }
+.meet-pill .i { color: var(--c-meet); }
+
+.meet-marker { display: flex; flex-direction: column; align-items: center; z-index: 4; padding: 0; border: 0; background: none; cursor: pointer; }
+.meet-pin { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50% 50% 50% 6px; rotate: -45deg; background: var(--c-meet); border: 2.5px solid #fff; box-shadow: 0 2px 10px rgba(0, 0, 0, .35); color: #fff; }
+.meet-pin .i { rotate: 45deg; width: 20px; height: 20px; stroke-width: 2.3; }
+.meet-marker .label { margin-top: 5px; max-width: 170px; padding: 2px 8px; border-radius: 8px; background: rgba(255, 255, 255, .94); color: #1b1f24; font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-shadow: 0 1px 3px rgba(0, 0, 0, .2); }
+.meet-marker .label b { color: #B6007A; }
+
+.meet-head { display: flex; gap: 12px; align-items: center; min-width: 0; }
+.meet-head h2 { overflow-wrap: anywhere; }
+.meet-who { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 6px; }
+.meet-h3 { margin: 16px 0 8px; font-size: 15px; }
+.meet-sheet .seg.meet-answer button[aria-pressed="true"] { color: var(--c-meet); }
+.meet-late-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+.meet-late-time { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; color: var(--ink-2); }
+.meet-late-time .input { width: auto; height: 34px; padding: 0 8px; }
+.meet-sheet [data-here] { margin-top: 10px; }
+.meet-here-note { display: flex; align-items: center; gap: 6px; margin: 10px 0 0; font-weight: 700; color: var(--c-confirmed); }
+.meet-list { margin: 0; border: 1px solid var(--line); }
+.meet-person { gap: 10px; }
+.meet-person .meet-av .avatar { width: 32px; height: 32px; font-size: 12px; }
+.meet-person .label { display: block; font-weight: 600; }
+.meet-person.st-late .help { color: var(--c-maybe); }
+.meet-person.st-here .help { color: var(--c-confirmed); }
+.meet-edit .links { margin-bottom: 6px; }
+.meet-when { display: flex; flex-direction: column; gap: 10px; }
+.field .meet-quick { margin-top: 2px; }
+.meet-time[hidden] { display: none; }
+
+.bubble.k-meetup { padding: 4px; }
+.meet-msg { display: flex; align-items: center; gap: 10px; width: min(260px, 70vw); padding: 8px 10px 8px 8px; border: 0; border-radius: 14px; background: var(--surface); color: var(--ink); text-align: left; cursor: pointer; }
+.msg.mine .meet-msg { background: color-mix(in srgb, var(--surface) 88%, var(--c-meet)); }
+.meet-msg .grow { display: flex; flex-direction: column; min-width: 0; }
+.meet-msg b { font-size: 14.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.meet-msg .num { font-size: 13px; color: var(--ink-2); }
+.meet-msg-status { font-size: 12px; font-weight: 700; color: var(--c-meet); }
+.meet-msg.over { cursor: default; }
+.meet-msg.over .meet-badge { background: var(--surface-3); color: var(--ink-3); }
+.meet-msg.over .meet-msg-status { color: var(--ink-3); }
+
+@media (orientation: landscape) and (max-height: 520px) {
+  .meet-card { top: calc(var(--safe-t) + 54px); left: 8px; right: auto; width: var(--top-w); }
+  .meet-card.small { width: auto; }
+  /* side by side: stacked, the two would cover a short screen */
+  .screen-map.has-meet .leave-card { top: calc(var(--safe-t) + 54px); left: calc(16px + var(--top-w)); }
+  .screen-map.has-meet .follow-chip { top: calc(var(--safe-t) + 54px); }
+}
+
 /* ---------- chat ----------
    Each chat wears its line colour as a station roundel: indigo for Everyone, a subgroup's own colour
    for its chat. The same colour runs under the conversation header. Bubbles stay quiet. */
@@ -1537,3 +1638,250 @@ a.btn { text-decoration: none; }
 .ready-steps li + li { margin-top: 8px; }
 .ready-sheet p { margin-top: 0; }
 .ready-todo { margin: 0 0 14px; padding-left: 22px; font-weight: 600; line-height: 1.6; }
+
+/* ---------- stay card for taxis and check-in (TA-39) ---------- */
+.driver-btn { margin-bottom: 12px; }
+.stay-address.ja { font-size: 15.5px; color: var(--ink); }
+.stay-times { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 6px 0 10px; font-size: 14px; color: var(--ink-2); }
+.stay-times .today { color: var(--accent); font-weight: 700; }
+.stay-access { margin: 0 0 12px; padding: 10px 12px; border-radius: 12px; background: var(--surface-2); }
+.stay-access b { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink-2); }
+.stay-access p { margin: 4px 0 0; white-space: pre-wrap; user-select: text; font-size: 15px; }
+.stay-more { margin: 4px 0 10px; border-top: 1px solid var(--line); padding-top: 10px; }
+.stay-more summary { cursor: pointer; font-weight: 600; margin-bottom: 10px; }
+.driver-chip { padding: 0 10px; }
+.driver-chip .i { margin: 0; }
+
+/* Show the driver: full screen, the Japanese address as large as fits, readable at arm's length */
+.driver-card {
+  position: fixed; inset: 0; z-index: 2147483000; display: flex; flex-direction: column; gap: 12px;
+  padding: max(18px, var(--safe-t)) max(18px, var(--safe-r)) max(18px, var(--safe-b)) max(18px, var(--safe-l));
+  background: #fff; color: #111; overflow-y: auto; overscroll-behavior: contain;
+}
+.driver-close { position: absolute; top: max(10px, var(--safe-t)); right: max(10px, var(--safe-r)); width: 48px; height: 48px; display: grid; place-items: center; border: 0; border-radius: 24px; background: #eee; color: #111; z-index: 2; }
+.driver-text { display: flex; flex-direction: column; gap: 14px; padding-right: 52px; }
+.driver-ask { margin: 0; font-size: clamp(18px, 4.6vw, 30px); font-weight: 600; color: #444; }
+.driver-addr { margin: 0; font-size: clamp(30px, 8.6vw, 72px); font-weight: 800; line-height: 1.3; word-break: keep-all; overflow-wrap: anywhere; user-select: text; }
+.driver-addr.en { font-size: clamp(26px, 7vw, 56px); word-break: normal; }
+.driver-addr .nb { white-space: nowrap; }
+.driver-name { display: flex; flex-direction: column; gap: 2px; margin: 0; font-size: clamp(20px, 5.4vw, 38px); font-weight: 700; }
+.driver-name .en { font-size: .6em; font-weight: 500; color: #555; }
+.driver-phone { display: inline-flex; align-items: center; gap: 10px; align-self: flex-start; padding: 8px 16px; border-radius: 14px; background: #f1f3f7; color: #111; font-size: clamp(20px, 5.4vw, 34px); font-weight: 700; text-decoration: none; }
+.driver-phone .i { width: 1em; height: 1em; }
+.driver-hint { margin: 0; font-size: 15px; color: #8a4b00; }
+.driver-map { flex: 1 1 200px; min-height: 180px; border-radius: 16px; overflow: hidden; background: #e8e8e4; }
+.driver-map[hidden] { display: none; }
+@media (orientation: landscape) and (max-height: 560px) {
+  .driver-card { flex-direction: row; align-items: stretch; }
+  .driver-text { flex: 1.5; min-width: 0; justify-content: center; }
+  .driver-addr { font-size: clamp(26px, 9vh, 60px); }
+  .driver-ask { font-size: clamp(16px, 4.6vh, 26px); }
+  .driver-name { font-size: clamp(18px, 6vh, 32px); }
+  .driver-phone { font-size: clamp(18px, 6vh, 28px); }
+  .driver-map { flex: 1; min-height: 0; margin-top: 52px; }
+}
+
+/* ---------- weather for each trip day (TA-40) ---------- */
+.wx-chip { flex: none; display: inline-flex; align-items: center; gap: 3px; height: 30px; padding: 0 7px; border: 0; border-radius: 15px; background: var(--surface-2); color: var(--ink); font-size: 13px; font-weight: 600; }
+.wx-chip .wx-icon { font-size: 15px; line-height: 1; }
+.wx-low { margin-left: 4px; font-weight: 500; color: var(--ink-3); }
+.wx-wet { margin-left: 2px; font-size: 11.5px; font-weight: 700; color: var(--accent); }
+.itin-wx { display: flex; align-items: center; gap: 10px; width: calc(100% - 28px); margin: 0 14px 8px; padding: 9px 12px; border: 0; border-radius: var(--r-m); background: var(--surface-2); color: var(--ink); text-align: left; font-size: 14px; }
+.itin-wx .wx-icon { font-size: 20px; }
+.itin-wx .help { margin: 0; }
+.wx-today { display: flex; align-items: center; gap: 14px; margin: 2px 0 14px; }
+.wx-big { font-size: 46px; line-height: 1; }
+.wx-today b { font-size: 17px; }
+.wx-range { font-size: 26px; font-weight: 700; }
+.wx-hours { display: flex; gap: 6px; overflow-x: auto; margin: 0 -4px 12px; padding: 2px 4px 6px; scroll-snap-type: x proximity; }
+.wx-hour { flex: none; display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 54px; padding: 8px 4px; border-radius: 12px; background: var(--surface-2); scroll-snap-align: start; font-size: 14px; }
+.wx-h { font-size: 12px; color: var(--ink-2); }
+.wx-r { min-height: 14px; font-size: 11.5px; font-weight: 700; color: var(--accent); }
+.wx-old { color: var(--c-missed); }
+.wx-credit { font-size: 12px; margin: 6px 0 0; }
+.wx-credit a { color: inherit; }
+
+/* ---------- games (1.9): Connect 4 inside a chat ---------- */
+:root { --c4-a: #E5484D; --c4-b: #F5B400; --c4-board: #2D4DB3; --c4-hole: var(--bg); }
+[data-theme="dark"] { --c4-board: #2C3F8F; }
+.c4-board { --gap: clamp(3px, 1.1vw, 6px); display: grid; grid-template-columns: repeat(7, 1fr); gap: var(--gap); padding: var(--gap); border-radius: 14px; background: var(--c4-board); }
+.c4-col { display: flex; flex-direction: column-reverse; gap: var(--gap); padding: 0; border: 0; border-radius: 10px; background: none; overflow: hidden; touch-action: manipulation; }
+button.c4-col:not([disabled]) { cursor: pointer; }
+button.c4-col:not([disabled]):hover, button.c4-col:focus-visible { background: rgba(255, 255, 255, .12); }
+button.c4-col:focus-visible { outline: 3px solid #fff; outline-offset: -1px; }
+.c4-cell { position: relative; aspect-ratio: 1; border-radius: 50%; background: var(--c4-hole); box-shadow: inset 0 2px 3px rgba(0, 0, 0, .25); }
+.c4-cell .disc { position: absolute; inset: 0; }
+.disc { display: block; border-radius: 50%; background: var(--c4-a); box-shadow: inset 0 -3px 0 rgba(0, 0, 0, .18), inset 0 2px 0 rgba(255, 255, 255, .25); }
+.disc.b { background: var(--c4-b); }
+.disc.sending { opacity: .6; }
+.disc.last::after { content: ""; position: absolute; inset: 34%; border-radius: 50%; background: rgba(255, 255, 255, .55); }
+.c4-cell.win .disc { box-shadow: 0 0 0 3px #fff, 0 0 12px 3px rgba(255, 255, 255, .7); animation: c4-win 1.1s ease-in-out infinite alternate; }
+/* where your piece would land, while you choose (mouse and keyboard) */
+button.c4-col:not([disabled]):hover .c4-cell.next, button.c4-col:focus-visible .c4-cell.next { background: color-mix(in srgb, var(--mine) 45%, var(--c4-hole)); }
+.disc.drop { animation: c4-drop calc(160ms + var(--fall) * 55ms) cubic-bezier(.45, 0, .9, .55) both; }
+@keyframes c4-drop { from { transform: translateY(calc(var(--fall) * (-100% - var(--gap)))); } 80% { transform: translateY(0); } 90% { transform: translateY(-7%); } to { transform: translateY(0); } }
+@keyframes c4-win { to { box-shadow: 0 0 0 3px #fff, 0 0 18px 6px rgba(255, 255, 255, .9); } }
+@media (prefers-reduced-motion: reduce) { .disc.drop, .c4-cell.win .disc { animation: none; } }
+
+.c4-board.mini { --gap: 2px; width: 58px; flex: none; padding: 3px; border-radius: 7px; }
+.c4-board.mini .c4-col { border-radius: 3px; }
+.c4-board.mini .c4-cell { box-shadow: none; }
+.c4-board.mini .disc { box-shadow: none; }
+.c4-board.mini .c4-cell.win .disc { box-shadow: 0 0 0 1.5px #fff; animation: none; }
+
+/* The game sheet: who's playing and whose turn above the board; side by side on a phone held sideways */
+.game-sheet .sheet-body { padding-top: 4px; }
+.game-wrap { display: flex; flex-direction: column; gap: 12px; }
+.game-board { display: flex; justify-content: center; }
+.game-board .c4-board { width: min(100%, 440px, calc((88dvh - 290px) * 7 / 6)); min-width: 238px; }
+.g-players { display: flex; gap: 8px; }
+.g-player { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 14px; background: var(--surface-2); border: 2px solid transparent; }
+.g-player > .disc { width: 14px; height: 14px; flex: none; }
+.g-player .avatar { width: 26px; height: 26px; font-size: 11px; flex: none; }
+.g-player b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The name on top and what's left or whose turn underneath, so a narrow phone never cuts the name to a letter */
+.g-who { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
+.g-who .g-tag { margin-left: 0; overflow: hidden; text-overflow: ellipsis; }
+.g-player.turn { border-color: var(--accent); background: var(--accent-soft); }
+.g-player.won { border-color: var(--c-confirmed); }
+.g-tag { margin-left: auto; font-size: 11.5px; font-weight: 700; color: var(--ink-2); white-space: nowrap; }
+.g-status { margin: 2px 0 0; font-size: 17px; font-weight: 700; text-align: center; }
+.g-status.go { color: var(--accent); }
+.g-status.won { color: var(--c-confirmed); }
+.g-live { display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 8px; background: var(--c-missed); color: #fff; font-size: 11px; font-weight: 800; vertical-align: 2px; }
+.game-side .help { text-align: center; margin: 0; }
+.g-actions { display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; }
+.g-actions:empty { display: none; }
+.g-re { flex-basis: 100%; margin: 0; text-align: center; font-weight: 600; }
+@media (orientation: landscape) and (max-height: 520px) {
+  /* Sideways, the board takes the sheet's full height and the players sit beside it */
+  .sheet.game-sheet { width: min(760px, calc(100vw - var(--rail-w, 0px) - var(--safe-r) - 24px)); }
+  .game-wrap { flex-direction: row-reverse; align-items: center; }
+  .game-side { flex: 1 1 170px; min-width: 150px; display: flex; flex-direction: column; gap: 10px; }
+  .g-players { flex-direction: column; }
+  .g-player { padding: 6px 9px; }
+  .g-player .avatar, .g-player .g-tag { display: none; } /* the border shows whose turn it is */
+  .game-board { flex: 0 1 calc((100dvh - var(--safe-t) - var(--safe-b) - 118px) * 7 / 6); min-width: 0; }
+  .game-board .c4-board { width: 100%; min-width: 0; }
+}
+@media (min-width: 900px) { .game-board .c4-board { width: min(100%, calc((100dvh - 330px) * 7 / 6)); } }
+
+/* The games list for a chat */
+.g-new { margin: 4px 0 14px; }
+.g-new h3, .g-sec h3 { margin: 0 0 8px; font-size: 13px; font-weight: 700; color: var(--ink-2); }
+.g-pick { display: flex; flex-direction: column; margin: 0 -8px 10px; }
+.g-pick-btn { display: flex; align-items: center; gap: 12px; padding: 9px 8px; border: 0; border-radius: 12px; background: none; color: inherit; text-align: left; font-size: 15px; }
+.g-pick-btn:hover { background: var(--surface-2); }
+.g-sec { margin-bottom: 16px; }
+.g-row { display: flex; align-items: center; gap: 12px; padding: 8px; margin: 0 -8px; width: calc(100% + 16px); border: 0; border-radius: 12px; background: none; color: inherit; text-align: left; }
+.g-row:hover { background: var(--surface-2); }
+.g-row .grow { display: flex; flex-direction: column; min-width: 0; }
+.g-row-status { font-size: 13px; color: var(--ink-2); }
+.g-row.go .g-row-status, .game-card.go .g-row-status { color: var(--accent); font-weight: 700; }
+.g-row-btn { font-size: 13px; font-weight: 700; color: var(--accent); }
+.g-results { list-style: none; margin: 0 -8px; padding: 0; }
+.g-results button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px; border: 0; border-radius: 10px; background: none; color: inherit; text-align: left; font-size: 14px; }
+.g-results button:hover { background: var(--surface-2); }
+.g-results time { font-size: 12px; color: var(--ink-3); }
+.g-empty { text-align: center; padding: 10px 0; }
+.games-btn { position: relative; }
+.games-badge { position: absolute; top: 2px; right: 0; min-width: 17px; height: 17px; padding: 0 5px; border-radius: 9px; background: var(--c-missed); color: #fff; font-size: 11px; font-weight: 700; line-height: 17px; text-align: center; }
+
+/* A game's card in the chat: same look on either side, whoever started it */
+.msg .bubble.k-game, .msg.mine .bubble.k-game { background: var(--surface); color: var(--ink); padding: 10px 12px 8px; box-shadow: inset 0 0 0 1px var(--line), 0 1px 1.5px rgba(26, 29, 33, .1); }
+.game-card { display: flex; align-items: flex-start; gap: 12px; text-align: left; cursor: pointer; min-width: 220px; }
+.game-card .grow { display: flex; flex-direction: column; min-width: 0; gap: 1px; }
+.g-card-vs { font-size: 13px; color: var(--ink-2); }
+.g-card-btns { display: flex; gap: 6px; margin-top: 7px; }
+.g-card-icon { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 10px; background: var(--surface-2); color: var(--ink-2); flex: none; }
+.bubble.k-game .msg-time { color: var(--ink-3); opacity: 1; }
+
+/* ---------- pool (1.9): the table is a canvas (poolview.js) ---------- */
+.pool-mini { display: block; width: 58px; flex: none; border-radius: 5px; }
+.game-card .pool-mini { margin-top: 2px; }
+.g-kinds { display: flex; gap: 8px; }
+.g-kinds .btn { flex: 1; }
+.g-check { margin: 4px 0 0; text-align: center; }
+.friend-play { display: flex; gap: 8px; }
+.friend-play .btn { flex: 1; }
+.pool-chip { display: block; width: 14px; height: 14px; flex: none; border-radius: 50%; }
+.pool-chip.solids { background: #f2c12e; box-shadow: inset 0 -2px 0 rgba(0, 0, 0, .18); }
+.pool-chip.stripes { background: linear-gradient(#f4f1e6 0 28%, #1f5fbf 28% 72%, #f4f1e6 72%); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .15); }
+.pool-chip.open { background: none; box-shadow: inset 0 0 0 2px var(--ink-3); }
+.game-wrap.pool .g-tag { font-weight: 600; }
+.pool-board { flex-direction: column; align-items: center; gap: 8px; width: 100%; }
+/* The table with the cue stick standing to its left (GamePigeon's layout): pull the stick down, let go */
+.pool-stage { display: flex; justify-content: center; align-items: stretch; gap: 6px; width: 100%; }
+.pool-table { position: relative; flex: none; }
+.pool-canvas { display: block; border-radius: 12px; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; box-shadow: 0 6px 18px rgba(0, 0, 0, .28); }
+.pool-canvas:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.pool-stick { position: relative; flex: none; width: 40px; border-radius: 20px; overflow: hidden; touch-action: none; -webkit-user-select: none; user-select: none; cursor: grab;
+  background: linear-gradient(90deg, #2a1b12, #3b271a 50%, #2a1b12); box-shadow: inset 0 2px 6px rgba(0, 0, 0, .5); }
+.pool-stick:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.pool-stick.off { opacity: .45; cursor: default; }
+.pool-stick.blocked { opacity: .6; }
+.pool-stick.pulling { cursor: grabbing; }
+.pool-stick-track { position: absolute; inset: 6px 8px; border-radius: 12px; overflow: hidden; }
+.pool-stick-fill { position: absolute; left: 0; right: 0; top: 0; height: 0; border-radius: 12px; background: linear-gradient(#36c26b, #f2c12e 55%, #e2452f); opacity: .85; }
+/* The cue: chalked tip, ferrule, maple shaft, a ring, then the dark butt */
+.pool-stick-cue { position: absolute; left: 50%; top: 8px; bottom: -28%; width: 12px; margin-left: -6px; border-radius: 6px 6px 7px 7px; will-change: transform;
+  background: linear-gradient(#3d6fb8 0 7px, #f6ecd6 7px 14px, #e9d4a8 14px, #d5ad72 58%, #1c120b 58% 60%, #c9a46a 60% 62%, #2d1a0e 62%, #4a2a14);
+  box-shadow: 1px 0 0 rgba(255, 255, 255, .18) inset, 2px 3px 6px rgba(0, 0, 0, .5); transition: transform .12s var(--ease); }
+.pool-stick.pulling .pool-stick-cue { transition: none; }
+.pool-stick-n { position: absolute; left: 0; right: 0; top: 6px; text-align: center; font-size: 13px; color: #fff; text-shadow: 0 1px 2px rgba(0, 0, 0, .8); pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .pool-stick-cue { transition: none; } }
+.pool-under { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 22px; width: 100%; }
+.pool-caption { margin: 0; font-size: 14px; color: var(--ink-2); text-align: center; }
+.pool-caption:empty { display: none; }
+/* Under the table: the spin ball and the fine-aim wheel */
+.pool-controls { display: flex; align-items: center; justify-content: center; gap: 12px; width: 100%; max-width: 560px; }
+.pool-controls[hidden] { display: none; }
+.pool-spin-btn { position: relative; flex: none; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: none; touch-action: manipulation; }
+.pool-spin-btn[hidden] { display: none; }
+.pool-spin-mini { position: absolute; inset: 3px; border-radius: 50%; background: radial-gradient(circle at 34% 30%, #fff, #f0ede4 45%, #b9b4a6); box-shadow: 0 2px 5px rgba(0, 0, 0, .3); }
+.pool-spin-mini-dot { position: absolute; width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; border-radius: 50%; background: #e2312b; box-shadow: 0 0 0 1.5px rgba(255, 255, 255, .8); left: 50%; top: 50%; }
+.pool-spin-btn.set .pool-spin-mini { box-shadow: 0 0 0 2px var(--accent), 0 2px 5px rgba(0, 0, 0, .3); }
+.pool-spin-btn:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.pool-wheel { position: relative; flex: 1 1 auto; max-width: 300px; height: 40px; border-radius: 10px; overflow: hidden; touch-action: none; cursor: ew-resize;
+  background: linear-gradient(#3a3d43, #24262a); box-shadow: inset 0 2px 5px rgba(0, 0, 0, .55); }
+.pool-wheel:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.pool-wheel-ridges { position: absolute; inset: 0; background-image: repeating-linear-gradient(90deg, rgba(255, 255, 255, .22) 0 2px, transparent 2px 9px);
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 22%, #000 78%, transparent); mask-image: linear-gradient(90deg, transparent, #000 22%, #000 78%, transparent); }
+.pool-wheel::after { content: ""; position: absolute; left: 50%; top: 6px; bottom: 6px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--accent); }
+/* Spin: a big cue ball over the table; drag the red dot to where the cue should hit */
+.pool-spin-panel { position: absolute; inset: 0; display: grid; place-items: center; border-radius: 12px; background: rgba(8, 20, 14, .5); z-index: 2; }
+.pool-spin-panel[hidden] { display: none; }
+.pool-spin-card { display: flex; flex-direction: column; align-items: center; gap: 10px; width: min(250px, 86%); padding: 16px; border-radius: 18px; background: var(--surface); box-shadow: var(--shadow); }
+.pool-spin-ball { position: relative; width: min(170px, 60vw); aspect-ratio: 1; border-radius: 50%; touch-action: none; cursor: crosshair;
+  background: radial-gradient(circle at 34% 30%, #fff, #f1eee6 42%, #c6c1b3 88%, #a8a294); box-shadow: 0 6px 16px rgba(0, 0, 0, .3); }
+.pool-spin-ball:focus-visible { outline: 3px solid var(--accent); outline-offset: 4px; }
+.pool-spin-cross { position: absolute; inset: 12%; border-radius: 50%; border: 1px dashed rgba(0, 0, 0, .18);
+  background: linear-gradient(rgba(0, 0, 0, .14), rgba(0, 0, 0, .14)) center / 1px 100% no-repeat, linear-gradient(rgba(0, 0, 0, .14), rgba(0, 0, 0, .14)) center / 100% 1px no-repeat; }
+.pool-spin-dot { position: absolute; left: 50%; top: 50%; width: 22%; aspect-ratio: 1; transform: translate(-50%, -50%); border-radius: 50%; background: radial-gradient(circle at 35% 30%, #ff6a5f, #d8261f); box-shadow: 0 2px 4px rgba(0, 0, 0, .35), 0 0 0 2px #fff; }
+.pool-spin-help { margin: 0; min-height: 2.6em; font-size: 13.5px; line-height: 1.3; color: var(--ink-2); text-align: center; }
+.pool-spin-actions { display: flex; gap: 8px; }
+.pool-hint { margin: 0; text-align: center; }
+.pool-hint[hidden] { display: none; }
+/* The table gets nearly the whole screen: the sheet is taller than most, and wider on a computer */
+.sheet.game-sheet.pool { max-height: calc(100dvh - var(--safe-t) - 10px); }
+@media (min-width: 900px) { .sheet.game-sheet.pool { width: min(860px, calc(100vw - 132px)); max-height: calc(100dvh - 32px); } }
+@media (orientation: landscape) and (max-height: 520px) {
+  .game-wrap.pool { align-items: flex-start; }
+  .game-wrap.pool .game-board { flex: 1 1 auto; }
+  .game-wrap.pool .game-side { flex: 0 0 160px; }
+  .game-wrap.pool .g-player .g-tag { display: inline; }
+  .pool-controls { gap: 8px; }
+  .pool-wheel { height: 36px; }
+}
+
+/* Check pool on this phone */
+.pool-check { padding: 12px 14px; border-radius: 14px; background: var(--surface-2); margin-bottom: 12px; }
+.pool-check-result { margin: 0 0 8px; font-size: 17px; font-weight: 700; }
+.pool-check.ok .pool-check-result { color: var(--c-confirmed); }
+.pool-check.bad .pool-check-result { color: var(--c-missed); }
+.pool-check-hash { display: flex; justify-content: space-between; align-items: baseline; margin: 0; }
+.pool-check-hash span { color: var(--ink-2); font-size: 14px; }
+.pool-check-hash b { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 20px; letter-spacing: .04em; }
+.pool-check-facts { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0 0 12px; font-size: 14px; }
+.pool-check-facts dt { color: var(--ink-2); }
+.pool-check-facts dd { margin: 0; overflow-wrap: anywhere; }

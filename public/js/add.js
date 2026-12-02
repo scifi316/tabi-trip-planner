@@ -21,7 +21,7 @@ export function findDuplicate(item) {
 }
 
 // Confirm a single place (search result, dropped pin, resolved link)
-export function openAddOne(item, { defaultDay = '' } = {}) {
+export function openAddOne(item, { defaultDay = '', meet = false } = {}) {
   const dup = findDuplicate(item);
   const sheet = openSheet({
     title: item.name || 'Dropped pin',
@@ -35,7 +35,13 @@ export function openAddOne(item, { defaultDay = '' } = {}) {
         <label class="field"><span>Status</span><select class="input" data-status>${statusOptions()}</select></label>
       </div>
       <label class="field"><span>Notes</span><textarea class="input" data-notes rows="2" placeholder="Optional">${esc(item.notes || '')}</textarea></label>`,
-    foot: `<button class="btn" data-close>Cancel</button><button class="btn primary" data-add>${icon('plus')}Add to trip</button>`,
+    foot: `<button class="btn" data-close>Cancel</button>${meet ? `<button class="btn" data-meet>${icon('flag')}Meet here</button>` : ''}<button class="btn primary" data-add>${icon('plus')}Add to trip</button>`,
+  });
+  // A dropped pin can also be where the group meets up (TA-38)
+  sheet.el.querySelector('[data-meet]')?.addEventListener('click', () => {
+    const n = sheet.el.querySelector('[data-name]').value.trim();
+    sheet.close();
+    emit('meet-here', { name: n && n !== 'Dropped pin' ? n : '', lat: item.lat, lng: item.lng });
   });
   sheet.el.querySelector('[data-open-dup]')?.addEventListener('click', () => { sheet.close(); openPlace(dup.id); emit('focus-place', dup.id); });
   sheet.el.querySelector('[data-add]').onclick = () => {
@@ -198,10 +204,10 @@ async function resolveMissing(items, progress) {
     const batch = items.slice(i, i + 8);
     const lines = batch.map((it) => it.url || it.address || it.name);
     try {
-      const { results } = await api('/api/resolve', { method: 'POST', body: { text: lines.join('\n') } });
-      const byInput = new Map(results.map((r) => [r.input, r]));
+      // One result per line, in the same order (TA-45): a row without a link can't get another row's location
+      const { results } = await api('/api/resolve', { method: 'POST', body: { lines } });
       batch.forEach((it, k) => {
-        const r = byInput.get(lines[k]) || results[k];
+        const r = results.length === lines.length ? results[k] : null;
         if (r?.ok) Object.assign(it, { lat: r.lat, lng: r.lng, address: it.address || r.address, approximate: r.approximate });
         if (r?.name && (!it.name || it.name === 'Untitled place')) it.name = r.name;
       });

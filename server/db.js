@@ -2,6 +2,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
+import { isColor, paletteColor } from './colors.js';
 
 export const DB_FILE = 'tabi.db';
 
@@ -290,6 +291,65 @@ export function openDb(dataDir) {
     );
     CREATE INDEX IF NOT EXISTS chat_messages_chat ON chat_messages(chat, id);
     CREATE INDEX IF NOT EXISTS chat_messages_client ON chat_messages(user_id, client_id);
+    -- Meet-up pins (TA-38): where and when to regroup. group_id set: only that subgroup's members.
+    CREATE TABLE IF NOT EXISTS meetups (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      lat REAL NOT NULL,
+      lng REAL NOT NULL,
+      at INTEGER NOT NULL,
+      group_id TEXT,
+      chat_msg INTEGER,
+      reminded_at INTEGER,
+      created_by INTEGER,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER,
+      cancelled_at INTEGER,
+      ended_at INTEGER,
+      end_reason TEXT
+    );
+    -- Each person's answer: coming (on my way), late (late_until), cant, here (auto: from their live location)
+    CREATE TABLE IF NOT EXISTS meetup_answers (
+      meetup_id TEXT NOT NULL,
+      user_id INTEGER NOT NULL,
+      state TEXT NOT NULL,
+      late_until INTEGER,
+      auto INTEGER NOT NULL DEFAULT 0,
+      updated_at INTEGER NOT NULL,
+      PRIMARY KEY (meetup_id, user_id)
+    );
+    -- Games (1.9): played inside a chat, which decides who can watch. kind 'c4' is Connect 4.
+    -- status: invited -> active -> over, or invited -> declined | cancelled.
+    CREATE TABLE IF NOT EXISTS games (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      kind TEXT NOT NULL,
+      chat TEXT NOT NULL,
+      p1 INTEGER NOT NULL,              -- who challenged
+      p2 INTEGER NOT NULL,              -- who was challenged
+      first INTEGER NOT NULL,           -- who moves first
+      status TEXT NOT NULL,
+      result TEXT,                      -- when over: win | draw | resign
+      winner INTEGER,
+      rematch_of INTEGER,
+      rematch_id INTEGER,
+      message_id INTEGER,               -- its card in the chat
+      client_id TEXT,                   -- from the challenger's phone, so a resent challenge makes one game
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      ended_at INTEGER
+    );
+    CREATE INDEX IF NOT EXISTS games_chat ON games(chat, status);
+    -- Every move, in order. A move id from the phone (client_id) makes a resent move land once.
+    CREATE TABLE IF NOT EXISTS game_moves (
+      game_id INTEGER NOT NULL,
+      seq INTEGER NOT NULL,
+      user_id INTEGER NOT NULL,
+      move TEXT NOT NULL,
+      client_id TEXT,
+      created_at INTEGER NOT NULL,
+      PRIMARY KEY (game_id, seq)
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS game_moves_client ON game_moves(game_id, user_id, client_id) WHERE client_id IS NOT NULL;
     CREATE TABLE IF NOT EXISTS chat_reactions (
       message_id INTEGER NOT NULL,
       user_id INTEGER NOT NULL,
@@ -357,8 +417,32 @@ export function openDb(dataDir) {
   // The newest recovery code stays viewable in Settings until its owner confirms they saved it; then only the hash is kept.
   add('users', 'recovery_pending', 'TEXT');
   add('users', 'recovery_ack_at', 'INTEGER');
+  // Stay card for taxis and check-in (TA-39)
+  add('stays', 'name_ja', 'TEXT');
+  add('stays', 'address_ja', 'TEXT');
+  add('stays', 'phone', 'TEXT');
+  add('stays', 'checkin_from', 'TEXT');  // HH:MM; empty means the usual 15:00
+  add('stays', 'checkout_by', 'TEXT');   // HH:MM; empty means the usual 10:00 (the leave-by card reads it)
+  add('stays', 'access_notes', 'TEXT');  // door and Wi-Fi
+  add('chat_messages', 'meetup_id', 'TEXT'); // a meet-up's card in the chat (TA-38)
+  add('chat_messages', 'game_id', 'INTEGER'); // a game's card in the chat (kind 'game')
+  add('games', 'rules', 'INTEGER'); // pool's physics: 2 (spin) for games started from 1.8.22; empty is 1
   restoreFormerMembers(db);
+  fixColors(db);
   return db;
+}
+
+// Before 1.8.15, signing up saved whatever "colour" was sent. Colours go into style attributes on every
+// phone, so one that isn't #rrggbb could cover the app for everyone, even after its owner was removed
+// (TA-41). Give anyone (and any subgroup) with such a colour a palette one. Safe to run every start.
+function fixColors(db) {
+  for (const [table, fallback] of [['users', (r) => paletteColor(r.id)], ['subgroups', () => paletteColor(3)]]) {
+    for (const r of db.prepare(`SELECT id, color FROM ${table}`).all()) {
+      if (isColor(r.color)) continue;
+      db.prepare(`UPDATE ${table} SET color = ? WHERE id = ?`).run(fallback(r), r.id);
+      console.log(`[db] ${table} ${r.id} had a colour that isn't #rrggbb; gave it a palette colour`);
+    }
+  }
 }
 
 // Before 1.5, removing someone deleted their account row, but their expenses, shares and places stayed.

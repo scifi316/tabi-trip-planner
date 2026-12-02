@@ -24,6 +24,9 @@ export function ownTracksState(st, { sharing = true, now = Date.now(), inApp = f
   if (st.result === 'bad-token') {
     return { tone: 'bad', label: 'Failing', text: app ? `The Tabi app reached Tabi ${when(st.at)} with an old token. Tap “Set up background sharing” again.` : `OwnTracks reached Tabi ${when(st.at)} with the wrong password (token). Copy the token below into OwnTracks again.` };
   }
+  if (st.result === 'ignored-bad-location') {
+    return { tone: 'warn', label: 'Bad location', text: `${via} sent a location ${when(st.at)} that isn’t on the map, so it wasn’t saved. Check the phone’s location settings, then send again.` };
+  }
   if (st.result === 'ignored-sharing-off' || (!sharing && st.okAt)) {
     return { tone: 'warn', label: 'Not saved', text: `${via} reached Tabi ${when(st.at)}, but “Share my location with the group” is off, so the location wasn’t saved.` };
   }

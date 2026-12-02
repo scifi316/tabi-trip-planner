@@ -26,6 +26,10 @@ export function cleanExpense(d, { userIds, now = Date.now() }) {
     if (!userIds.has(s.userId)) throw err('Someone in the split is no longer in the trip.');
     if (seen.has(s.userId)) throw err('Someone is in the split twice.');
     if (!Number.isInteger(s.amount)) throw err('Split amounts must be whole numbers.');
+    // A negative share would make someone owe more than the total and someone else be owed without paying (TA-44).
+    // ¥0 is fine: someone included in an exact split who owes nothing.
+    if (s.amount < 0) throw err('A share can’t be less than zero.');
+    if (s.weight != null && !(Number.isFinite(s.weight) && s.weight >= 0)) s.weight = null;
     seen.add(s.userId);
   }
   const sum = shares.reduce((a, s) => a + s.amount, 0);

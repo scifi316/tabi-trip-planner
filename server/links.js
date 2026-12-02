@@ -136,6 +136,15 @@ export function photonAddress(p = {}) {
     .join(', ');
 }
 
+// A Japanese-style address from Photon's local-language properties: postcode, then prefecture down to the
+// building number, with no spaces, the way a taxi driver or a car's navigation expects it (TA-39).
+export function photonAddressJa(p = {}) {
+  const parts = [p.state, p.city || p.county, p.district || p.locality, p.street, p.housenumber].filter(Boolean)
+    .filter((v, i, a) => a.indexOf(v) === i);
+  if (!parts.length) return '';
+  return `${p.postcode ? `〒${p.postcode} ` : ''}${parts.join('')}`;
+}
+
 // Full resolution: parse, follow short links, scrape page as a fallback, geocode the name last.
 export async function resolveLink(raw, cache) {
   const url = String(raw).trim();
