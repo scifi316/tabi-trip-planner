@@ -92,9 +92,11 @@ A private, self-hosted web app for a group of friends travelling together: a sha
   - The server checks every move with the same rules module the app runs (`public/js/games/`), so nobody can play out of turn or on an out-of-date board; a move resent after a dropped connection lands once.
   - Each game has a card in its chat; the games list shows your turn, games being played, and recent results. Rematch, and the other player goes first.
 - [x] **Pool** (1.8.17, Pre 1.9): 8-ball, challenged and watched in a chat the same way as Connect 4. Everyone in the chat sees each shot play out.
-  - Drag on the table to aim, set the power and tap Shoot; dragging never shoots. Fouls (cue ball potted, no ball hit, wrong ball first, no cushion after the hit) give the other player ball in hand.
+  - Controls like GamePigeon's 8-ball (1.8.22): slide anywhere on the table to swing the cue round the cue ball (a tap points it at the spot), fine-tune with the wheel under the table, then pull the cue stick beside the table down and let go. Only a pull that started on the stick shoots; sliding it back to the top or a second finger cancels. Keyboard: arrows aim and set the power, Enter shoots.
+  - Spin (1.8.22): the cue ball under the table sets where the cue hits. High follows through, low draws back, and the sides bend the bounce off a cushion. Fouls (cue ball potted, no ball hit, wrong ball first, no cushion after the hit) give the other player ball in hand.
   - The physics uses whole numbers only, so every phone and the server get the same result. The server's result is the one that counts: a phone that replays a shot differently switches to it and reports it under App errors in the developer console.
-  - Games → **Check pool on this phone** replays a recorded game and shows a hash, so testers can confirm their phone matches.
+  - Each game keeps the physics it started with (`games.rules`): games from before 1.8.22 finish without spin; new games use version 2, which also keeps slow balls on a dead straight line.
+  - Games → **Check pool on this phone** replays two recorded games, with spin and without, and shows their hashes, so testers can confirm their phone matches.
 - [x] Always-on sharing through the free **OwnTracks** app (built-in endpoint). Friends also show up inside OwnTracks.
   - Settings shows what Tabi last heard from OwnTracks for you:
     - **Working**, with the time, battery and accuracy

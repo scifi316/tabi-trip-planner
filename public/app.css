@@ -1644,19 +1644,56 @@ button.c4-col:not([disabled]):hover .c4-cell.next, button.c4-col:focus-visible .
 .pool-chip.open { background: none; box-shadow: inset 0 0 0 2px var(--ink-3); }
 .game-wrap.pool .g-tag { font-weight: 600; }
 .pool-board { flex-direction: column; align-items: center; gap: 8px; width: 100%; }
-.pool-stage { display: flex; justify-content: center; width: 100%; }
-.pool-canvas { display: block; border-radius: 10px; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+/* The table with the cue stick standing to its left (GamePigeon's layout): pull the stick down, let go */
+.pool-stage { display: flex; justify-content: center; align-items: stretch; gap: 6px; width: 100%; }
+.pool-table { position: relative; flex: none; }
+.pool-canvas { display: block; border-radius: 12px; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; box-shadow: 0 6px 18px rgba(0, 0, 0, .28); }
 .pool-canvas:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.pool-stick { position: relative; flex: none; width: 40px; border-radius: 20px; overflow: hidden; touch-action: none; -webkit-user-select: none; user-select: none; cursor: grab;
+  background: linear-gradient(90deg, #2a1b12, #3b271a 50%, #2a1b12); box-shadow: inset 0 2px 6px rgba(0, 0, 0, .5); }
+.pool-stick:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.pool-stick.off { opacity: .45; cursor: default; }
+.pool-stick.blocked { opacity: .6; }
+.pool-stick.pulling { cursor: grabbing; }
+.pool-stick-track { position: absolute; inset: 6px 8px; border-radius: 12px; overflow: hidden; }
+.pool-stick-fill { position: absolute; left: 0; right: 0; top: 0; height: 0; border-radius: 12px; background: linear-gradient(#36c26b, #f2c12e 55%, #e2452f); opacity: .85; }
+/* The cue: chalked tip, ferrule, maple shaft, a ring, then the dark butt */
+.pool-stick-cue { position: absolute; left: 50%; top: 8px; bottom: -28%; width: 12px; margin-left: -6px; border-radius: 6px 6px 7px 7px; will-change: transform;
+  background: linear-gradient(#3d6fb8 0 7px, #f6ecd6 7px 14px, #e9d4a8 14px, #d5ad72 58%, #1c120b 58% 60%, #c9a46a 60% 62%, #2d1a0e 62%, #4a2a14);
+  box-shadow: 1px 0 0 rgba(255, 255, 255, .18) inset, 2px 3px 6px rgba(0, 0, 0, .5); transition: transform .12s var(--ease); }
+.pool-stick.pulling .pool-stick-cue { transition: none; }
+.pool-stick-n { position: absolute; left: 0; right: 0; top: 6px; text-align: center; font-size: 13px; color: #fff; text-shadow: 0 1px 2px rgba(0, 0, 0, .8); pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .pool-stick-cue { transition: none; } }
 .pool-under { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 22px; width: 100%; }
 .pool-caption { margin: 0; font-size: 14px; color: var(--ink-2); text-align: center; }
 .pool-caption:empty { display: none; }
-.pool-controls { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; max-width: 560px; }
+/* Under the table: the spin ball and the fine-aim wheel */
+.pool-controls { display: flex; align-items: center; justify-content: center; gap: 12px; width: 100%; max-width: 560px; }
 .pool-controls[hidden] { display: none; }
-.pool-fine { display: flex; gap: 4px; flex: none; }
-.pool-nudge { width: 44px; height: 44px; border-radius: 12px; background: var(--surface-2); font-size: 21px; line-height: 1; touch-action: manipulation; }
-.pool-power { flex: 1 1 120px; display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 12.5px; color: var(--ink-2); }
-.pool-power input { width: 100%; min-height: 30px; margin: 0; accent-color: var(--accent); touch-action: pan-y; }
-.pool-shoot { flex: none; min-width: 92px; min-height: 44px; }
+.pool-spin-btn { position: relative; flex: none; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: none; touch-action: manipulation; }
+.pool-spin-btn[hidden] { display: none; }
+.pool-spin-mini { position: absolute; inset: 3px; border-radius: 50%; background: radial-gradient(circle at 34% 30%, #fff, #f0ede4 45%, #b9b4a6); box-shadow: 0 2px 5px rgba(0, 0, 0, .3); }
+.pool-spin-mini-dot { position: absolute; width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; border-radius: 50%; background: #e2312b; box-shadow: 0 0 0 1.5px rgba(255, 255, 255, .8); left: 50%; top: 50%; }
+.pool-spin-btn.set .pool-spin-mini { box-shadow: 0 0 0 2px var(--accent), 0 2px 5px rgba(0, 0, 0, .3); }
+.pool-spin-btn:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.pool-wheel { position: relative; flex: 1 1 auto; max-width: 300px; height: 40px; border-radius: 10px; overflow: hidden; touch-action: none; cursor: ew-resize;
+  background: linear-gradient(#3a3d43, #24262a); box-shadow: inset 0 2px 5px rgba(0, 0, 0, .55); }
+.pool-wheel:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.pool-wheel-ridges { position: absolute; inset: 0; background-image: repeating-linear-gradient(90deg, rgba(255, 255, 255, .22) 0 2px, transparent 2px 9px);
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 22%, #000 78%, transparent); mask-image: linear-gradient(90deg, transparent, #000 22%, #000 78%, transparent); }
+.pool-wheel::after { content: ""; position: absolute; left: 50%; top: 6px; bottom: 6px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--accent); }
+/* Spin: a big cue ball over the table; drag the red dot to where the cue should hit */
+.pool-spin-panel { position: absolute; inset: 0; display: grid; place-items: center; border-radius: 12px; background: rgba(8, 20, 14, .5); z-index: 2; }
+.pool-spin-panel[hidden] { display: none; }
+.pool-spin-card { display: flex; flex-direction: column; align-items: center; gap: 10px; width: min(250px, 86%); padding: 16px; border-radius: 18px; background: var(--surface); box-shadow: var(--shadow); }
+.pool-spin-ball { position: relative; width: min(170px, 60vw); aspect-ratio: 1; border-radius: 50%; touch-action: none; cursor: crosshair;
+  background: radial-gradient(circle at 34% 30%, #fff, #f1eee6 42%, #c6c1b3 88%, #a8a294); box-shadow: 0 6px 16px rgba(0, 0, 0, .3); }
+.pool-spin-ball:focus-visible { outline: 3px solid var(--accent); outline-offset: 4px; }
+.pool-spin-cross { position: absolute; inset: 12%; border-radius: 50%; border: 1px dashed rgba(0, 0, 0, .18);
+  background: linear-gradient(rgba(0, 0, 0, .14), rgba(0, 0, 0, .14)) center / 1px 100% no-repeat, linear-gradient(rgba(0, 0, 0, .14), rgba(0, 0, 0, .14)) center / 100% 1px no-repeat; }
+.pool-spin-dot { position: absolute; left: 50%; top: 50%; width: 22%; aspect-ratio: 1; transform: translate(-50%, -50%); border-radius: 50%; background: radial-gradient(circle at 35% 30%, #ff6a5f, #d8261f); box-shadow: 0 2px 4px rgba(0, 0, 0, .35), 0 0 0 2px #fff; }
+.pool-spin-help { margin: 0; min-height: 2.6em; font-size: 13.5px; line-height: 1.3; color: var(--ink-2); text-align: center; }
+.pool-spin-actions { display: flex; gap: 8px; }
 .pool-hint { margin: 0; text-align: center; }
 .pool-hint[hidden] { display: none; }
 /* The table gets nearly the whole screen: the sheet is taller than most, and wider on a computer */
@@ -1668,7 +1705,7 @@ button.c4-col:not([disabled]):hover .c4-cell.next, button.c4-col:focus-visible .
   .game-wrap.pool .game-side { flex: 0 0 160px; }
   .game-wrap.pool .g-player .g-tag { display: inline; }
   .pool-controls { gap: 8px; }
-  .pool-nudge { width: 40px; height: 40px; }
+  .pool-wheel { height: 36px; }
 }
 
 /* Check pool on this phone */

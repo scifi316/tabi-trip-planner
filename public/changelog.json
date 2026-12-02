@@ -2,6 +2,20 @@
   "about": "What's new in Tabi, newest first. Every release that changes package.json's version adds an entry here in the same pull request (test/changelog.test.mjs checks). Write changes for the people using the app, one short sentence each.",
   "releases": [
     {
+      "version": "1.8.22",
+      "date": "2026-12-02",
+      "tag": "Pre 1.9",
+      "tickets": ["TA-29", "TA-31", "TA-32"],
+      "changes": [
+        "Pool plays like GamePigeon: slide anywhere on the table to swing the cue, then pull the cue stick down and let go to shoot.",
+        "Spin: tap the cue ball under the table and move the red dot. High follows through, low draws back, and the sides bend the bounce off a cushion.",
+        "A fine-aim wheel under the table turns the cue very slowly, for the shots that need it.",
+        "A new table: wooden rails, cloth, deep pockets, and balls that roll with their numbers turning.",
+        "Slow balls now run dead straight; before, they could drift off the aim line on gentle shots.",
+        "Games already going finish the way they started; new games get spin."
+      ]
+    },
+    {
       "version": "1.8.17",
       "date": "2026-11-30",
       "tag": "Pre 1.9",

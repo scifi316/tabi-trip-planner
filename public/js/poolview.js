@@ -1,24 +1,30 @@
 // Pool on screen (1.9): the table drawn on a canvas, every shot replayed from the shared physics
-// (games/pool.js), and aiming by touch, mouse or keys. TA-31, TA-32.
+// (games/pool.js), and controls like GamePigeon's 8-ball (1.8.22). TA-31, TA-32.
 //
 // Held upright, a phone shows the table lengthways down the screen; held sideways or on a computer, it
-// runs across. Whichever gives the bigger table wins.
+// runs across. Whichever gives the bigger table wins. The cue stick stands to the left of the table.
 //
-// A shot never fires from a gesture. Dragging on the table only aims (or moves the cue ball when it's in
-// hand), a second finger cancels the drag, and only the Shoot button (or Enter on a keyboard) takes the
-// shot. So scrolling, pinching or turning the phone can't take one by accident.
+// Taking a shot: slide a finger anywhere on the table to swing the cue round the cue ball (further from
+// the ball turns it more finely; a quick tap points it at the spot), fine-tune with the wheel under the
+// table, set spin on the cue ball button, then pull the cue stick down and let go. The shot only fires
+// from a pull that started on the stick: sliding back to the top, a second finger, or the system taking
+// the touch (a scroll, a call) cancels it, and dragging on the table never shoots. On a keyboard: arrows
+// turn the aim and set the power, Enter shoots.
 //
 // Replays: my own shot animates straight away from my phone's simulation; anyone else's animates when it
 // arrives. The server's result is final (TA-30): if this phone's replay ends differently, the table
 // snaps to the server's and the difference is reported (onMismatch) for the developer console.
 import * as P from './games/pool.js';
+import { createBalls } from './poolballs.js';
 
 const U = P.R;                          // table units per ball radius; drawing works in radii
 const TL = P.L / U, TW = P.W / U;       // 56 × 28
 const M = 3;                            // rail width, in radii
 const TAU = Math.PI * 2;
 const FRAME_MS = 1000 / (P.HZ / P.FRAME_EVERY); // recorded frames: 120 a second
-const NUDGE = Math.PI / 1800;           // fine aim: a tenth of a degree a tap
+const NUDGE = Math.PI / 1800;           // fine aim: a tenth of a degree a key press
+const WHEEL = Math.PI / 5400;           // the fine-aim wheel: a thirtieth of a degree a pixel
+const STICK_W = 46;                     // the cue stick's strip beside the table, in CSS pixels
 
 export const BALL_COLOURS = ['#f4f1e6', '#f2c12e', '#1f5fbf', '#d33a2c', '#6a3d9a', '#f07d1a', '#178a4a', '#8c2531', '#1c1c1c'];
 export const ballColour = (n) => BALL_COLOURS[n === 0 ? 0 : n === 8 ? 8 : ((n - 1) % 8) + 1];
@@ -77,45 +83,63 @@ const fairFirst = (s, me, n) => {
 
 export function createPoolView(root, { onShoot, onMismatch, name = (p) => `Player ${p}`, mine = () => false } = {}) {
   root.innerHTML = `
-    <div class="pool-stage"><canvas class="pool-canvas" tabindex="0" aria-label="Pool table"></canvas></div>
+    <div class="pool-stage">
+      <div class="pool-stick off" data-stick role="slider" tabindex="0" aria-orientation="vertical" aria-valuemin="0" aria-valuemax="${P.MAX_POWER}" aria-valuenow="0"
+        aria-label="Cue: pull down and let go to shoot. On a keyboard, up and down set the power and Enter shoots.">
+        <span class="pool-stick-track"><span class="pool-stick-fill" data-stick-fill></span></span>
+        <span class="pool-stick-cue" data-stick-cue></span>
+        <b class="pool-stick-n num" data-stick-n aria-hidden="true"></b>
+      </div>
+      <div class="pool-table">
+        <canvas class="pool-canvas" tabindex="0" aria-label="Pool table. Slide to aim; on a keyboard, arrows turn the aim."></canvas>
+        <div class="pool-spin-panel" data-spin-panel hidden>
+          <div class="pool-spin-card" role="dialog" aria-label="Spin">
+            <div class="pool-spin-ball" data-spin-ball tabindex="0" role="application" aria-label="Where the cue hits the ball: drag the dot, or use the arrow keys">
+              <span class="pool-spin-cross" aria-hidden="true"></span><span class="pool-spin-dot" data-spin-dot></span>
+            </div>
+            <p class="pool-spin-help" data-spin-help aria-live="polite"></p>
+            <div class="pool-spin-actions"><button class="btn small" data-spin-reset>Middle</button><button class="btn small primary" data-spin-done>Done</button></div>
+          </div>
+        </div>
+      </div>
+    </div>
     <div class="pool-under">
       <p class="pool-caption" aria-live="polite"></p>
       <button class="btn small pool-skip" data-skip hidden>Skip</button>
     </div>
     <div class="pool-controls" hidden>
-      <div class="pool-fine" role="group" aria-label="Fine aim">
-        <button class="icon-btn pool-nudge" data-nudge="-1" aria-label="Turn the aim anticlockwise a little">↺</button>
-        <button class="icon-btn pool-nudge" data-nudge="1" aria-label="Turn the aim clockwise a little">↻</button>
-      </div>
-      <label class="pool-power"><span>Power <b class="num" data-power-n>50</b></span><input type="range" min="1" max="${P.MAX_POWER}" value="50" data-power></label>
-      <button class="btn primary pool-shoot" data-shoot>Shoot</button>
+      <button class="pool-spin-btn" data-spin aria-expanded="false" aria-label="Spin: middle"><span class="pool-spin-mini"><span class="pool-spin-mini-dot" data-spin-mini></span></span></button>
+      <div class="pool-wheel" data-wheel tabindex="0" role="slider" aria-valuemin="-180" aria-valuemax="180" aria-label="Fine aim: drag sideways, or use the arrow keys"><span class="pool-wheel-ridges" data-wheel-ridges></span></div>
     </div>
     <p class="help pool-hint" data-hint></p>`;
-  const canvas = root.querySelector('canvas');
-  const stage = root.querySelector('.pool-stage');
+  const $ = (q) => root.querySelector(q);
+  const canvas = $('canvas');
+  const stage = $('.pool-stage');
   const ctx = canvas.getContext('2d');
-  const caption = root.querySelector('.pool-caption');
-  const controls = root.querySelector('.pool-controls');
-  const hintEl = root.querySelector('[data-hint]');
-  const skipBtn = root.querySelector('[data-skip]');
-  const powerIn = root.querySelector('[data-power]');
-  const powerN = root.querySelector('[data-power-n]');
-  const shootBtn = root.querySelector('[data-shoot]');
+  const caption = $('.pool-caption');
+  const controls = $('.pool-controls');
+  const hintEl = $('[data-hint]');
+  const skipBtn = $('[data-skip]');
+  const stick = $('[data-stick]'), stickFill = $('[data-stick-fill]'), stickCue = $('[data-stick-cue]'), stickN = $('[data-stick-n]');
+  const wheel = $('[data-wheel]'), ridges = $('[data-wheel-ridges]');
+  const spinBtn = $('[data-spin]'), spinMini = $('[data-spin-mini]'), spinPanel = $('[data-spin-panel]');
+  const spinBall = $('[data-spin-ball]'), spinDot = $('[data-spin-dot]'), spinHelp = $('[data-spin-help]');
   const table = document.createElement('canvas');
   const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+  const balls = createBalls();
 
   let g = null, info = { me: 0, myTurn: false };
   let shown = null;   // { n, s }: how many shots the table shows (my unconfirmed one included), and the game after them
   let local = null;   // my shot on its way to the server: { n, shot, after }
-  let anim = null;    // { frames, t0 }
-  let aim = 0, power = 50, place = null, prepared = -1, warn = '';
-  let drag = null;
+  let anim = null;    // { frames, t0, at }: at = the last frame drawn (balls have turned up to it)
+  let aim = 0, power = 50, pull = 0, spin = [0, 0], place = null, prepared = -1, warn = '';
+  let drag = null, stickDrag = null, wheelDrag = null;
   const fingers = new Set();
   let lay = null, raf = 0, destroyed = false;
 
   // ---------- layout: which way round, and how big ----------
   function measure() {
-    const maxW = stage.clientWidth || root.clientWidth || 320;
+    const maxW = Math.max(160, (stage.clientWidth || root.clientWidth || 320) - STICK_W - 6);
     const short = matchMedia('(orientation: landscape) and (max-height: 520px)').matches;
     const vh = window.visualViewport?.height || innerHeight;
     const maxH = Math.max(170, short ? vh - 116 : vh - 300); // room for the players above and the controls below
@@ -129,6 +153,7 @@ export function createPoolView(root, { onShoot, onMismatch, name = (p) => `Playe
     lay = { vertical, k, w, h, dpr };
     for (const c of [canvas, table]) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
     canvas.style.width = `${w}px`; canvas.style.height = `${h}px`;
+    stick.style.height = `${h}px`;
     paintTable();
     draw();
   }
@@ -151,53 +176,86 @@ export function createPoolView(root, { onShoot, onMismatch, name = (p) => `Playe
     c.setTransform(1, 0, 0, 1, 0, 0);
     c.clearRect(0, 0, table.width, table.height);
     transform(c);
+    let seed = 7;
+    const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+    // The rails: polished wood, with a grain running along them
     const wood = c.createLinearGradient(0, -M, 0, TW + M);
-    wood.addColorStop(0, '#7a4a28'); wood.addColorStop(0.5, '#5c3519'); wood.addColorStop(1, '#4a2a14');
+    wood.addColorStop(0, '#9a5c34'); wood.addColorStop(0.18, '#7a4524'); wood.addColorStop(0.5, '#5f331a'); wood.addColorStop(0.82, '#74401f'); wood.addColorStop(1, '#4a2611');
     c.fillStyle = wood;
-    c.beginPath(); c.roundRect(-M, -M, TL + 2 * M, TW + 2 * M, 1.8); c.fill();
-    c.fillStyle = '#1e7d4f';
-    c.fillRect(-1, -1, TL + 2, TW + 2);
-    // Cushions, ending at each pocket's jaws
-    c.fillStyle = '#16633f';
-    const cg = P.JAWS[0][0] / U, sg = (P.L / 2 - P.JAWS[1][0]) / U;
-    const seg = (a, b, ta, tb) => [a, b, ta, tb];
-    const longs = [seg(cg, TL / 2 - sg, 0.55, 0.25), seg(TL / 2 + sg, TL - cg, 0.25, 0.55)];
-    for (const [a, b, ta, tb] of longs) {
-      c.beginPath(); c.moveTo(a, 0); c.lineTo(b, 0); c.lineTo(b + tb, -1); c.lineTo(a - ta, -1); c.fill();
-      c.beginPath(); c.moveTo(a, TW); c.lineTo(b, TW); c.lineTo(b + tb, TW + 1); c.lineTo(a - ta, TW + 1); c.fill();
+    c.beginPath(); c.roundRect(-M, -M, TL + 2 * M, TW + 2 * M, 2.2); c.fill();
+    c.save();
+    c.beginPath(); c.roundRect(-M, -M, TL + 2 * M, TW + 2 * M, 2.2); c.rect(-1, -1, TL + 2, TW + 2); c.clip('evenodd');
+    for (let i = 0; i < 90; i++) {
+      const y = -M + rnd() * (TW + 2 * M), x = -M + rnd() * (TL + 2 * M), len = 6 + rnd() * 24, bow = (rnd() - 0.5) * 0.5;
+      c.strokeStyle = rnd() < 0.5 ? `rgba(30, 12, 4, ${0.08 + rnd() * 0.14})` : `rgba(255, 214, 170, ${0.04 + rnd() * 0.07})`;
+      c.lineWidth = 0.03 + rnd() * 0.09;
+      c.beginPath(); c.moveTo(x, y); c.quadraticCurveTo(x + len / 2, y + bow, x + len, y + bow * 0.3); c.stroke();
+      // the short rails' grain runs across the table
+      const sx = rnd() < 0.5 ? -M + rnd() * (M - 1) : TL + 1 + rnd() * (M - 1);
+      c.beginPath(); c.moveTo(sx, -M + rnd() * 4); c.lineTo(sx + bow * 0.3, TW + M - rnd() * 4); c.stroke();
     }
-    const a = cg, b = TW - cg;
-    c.beginPath(); c.moveTo(0, a); c.lineTo(0, b); c.lineTo(-1, b + 0.55); c.lineTo(-1, a - 0.55); c.fill();
-    c.beginPath(); c.moveTo(TL, a); c.lineTo(TL, b); c.lineTo(TL + 1, b + 0.55); c.lineTo(TL + 1, a - 0.55); c.fill();
-    // Pockets
-    c.fillStyle = '#0c0c0c';
+    c.restore();
+    c.strokeStyle = 'rgba(255, 230, 200, .22)'; c.lineWidth = 0.12;
+    c.beginPath(); c.roundRect(-M + 0.12, -M + 0.12, TL + 2 * M - 0.24, TW + 2 * M - 0.24, 2.1); c.stroke();
+    c.strokeStyle = 'rgba(0, 0, 0, .45)'; c.lineWidth = 0.18;
+    c.beginPath(); c.roundRect(-1.05, -1.05, TL + 2.1, TW + 2.1, 0.5); c.stroke();
+    // The cloth: lit from above, a little darker towards the rails, with a faint nap
+    const felt = c.createRadialGradient(TL / 2, TW / 2, 1, TL / 2, TW / 2, TL * 0.6);
+    felt.addColorStop(0, '#2fa267'); felt.addColorStop(0.55, '#21844f'); felt.addColorStop(1, '#17633b');
+    c.fillStyle = felt;
+    c.fillRect(-1, -1, TL + 2, TW + 2);
+    for (let i = 0; i < 1400; i++) {
+      c.fillStyle = rnd() < 0.5 ? 'rgba(0, 0, 0, .05)' : 'rgba(255, 255, 255, .035)';
+      c.fillRect(-1 + rnd() * (TL + 2), -1 + rnd() * (TW + 2), 0.09, 0.09);
+    }
+    // Cushions, ending at each pocket's jaws: darker cloth, with a lit nose and a shadow on the bed
+    const cg = P.JAWS[0][0] / U, sg = (P.L / 2 - P.JAWS[1][0]) / U;
+    const cushions = [];
+    for (const [a, b, ta, tb] of [[cg, TL / 2 - sg, 0.55, 0.25], [TL / 2 + sg, TL - cg, 0.25, 0.55]]) {
+      cushions.push([[a, 0], [b, 0], [b + tb, -1], [a - ta, -1]]);
+      cushions.push([[a, TW], [b, TW], [b + tb, TW + 1], [a - ta, TW + 1]]);
+    }
+    cushions.push([[0, cg], [0, TW - cg], [-1, TW - cg + 0.55], [-1, cg - 0.55]]);
+    cushions.push([[TL, cg], [TL, TW - cg], [TL + 1, TW - cg + 0.55], [TL + 1, cg - 0.55]]);
+    for (const q of cushions) {
+      c.fillStyle = '#18693f';
+      c.beginPath(); c.moveTo(...q[0]); for (const p of q.slice(1)) c.lineTo(...p); c.closePath(); c.fill();
+      c.strokeStyle = 'rgba(255, 255, 255, .16)'; c.lineWidth = 0.08;
+      c.beginPath(); c.moveTo(...q[0]); c.lineTo(...q[1]); c.stroke();
+    }
+    const edge = (x0, y0, x1, y1) => { const gr = c.createLinearGradient(x0, y0, x1, y1); gr.addColorStop(0, 'rgba(0, 0, 0, .22)'); gr.addColorStop(1, 'rgba(0, 0, 0, 0)'); return gr; };
+    c.fillStyle = edge(0, 0, 0, 0.9); c.fillRect(0, 0, TL, 0.9);
+    c.fillStyle = edge(0, TW, 0, TW - 0.9); c.fillRect(0, TW - 0.9, TL, 0.9);
+    c.fillStyle = edge(0, 0, 0.9, 0); c.fillRect(0, 0, 0.9, TW);
+    c.fillStyle = edge(TL, 0, TL - 0.9, 0); c.fillRect(TL - 0.9, 0, 0.9, TW);
+    // Pockets: a leather rim and a deep hole
     for (const [px, py, pr] of P.POCKETS) {
       const x = px / U, y = py / U, side = pr < P.POCKETS[0][2];
       const ox = side ? 0 : x === 0 ? -0.4 : 0.4, oy = y === 0 ? (side ? -0.8 : -0.4) : (side ? 0.8 : 0.4);
-      c.beginPath(); c.arc(x + ox, y + oy, side ? 1.55 : 1.8, 0, TAU); c.fill();
+      const r = side ? 1.55 : 1.8;
+      c.fillStyle = '#2b1a0f';
+      c.beginPath(); c.arc(x + ox, y + oy, r + 0.38, 0, TAU); c.fill();
+      const hole = c.createRadialGradient(x + ox * 1.6, y + oy * 1.6, 0.2, x + ox, y + oy, r);
+      hole.addColorStop(0, '#000'); hole.addColorStop(0.75, '#060606'); hole.addColorStop(1, '#1d1d1d');
+      c.fillStyle = hole;
+      c.beginPath(); c.arc(x + ox, y + oy, r, 0, TAU); c.fill();
     }
-    // Diamonds, the head string and the foot spot
-    c.fillStyle = 'rgba(255, 247, 225, .85)';
-    for (const x of [7, 14, 21, 35, 42, 49]) for (const y of [-M * 0.58, TW + M * 0.58]) { c.beginPath(); c.arc(x, y, 0.22, 0, TAU); c.fill(); }
-    for (const y of [7, 14, 21]) for (const x of [-M * 0.58, TL + M * 0.58]) { c.beginPath(); c.arc(x, y, 0.22, 0, TAU); c.fill(); }
-    c.strokeStyle = 'rgba(255, 255, 255, .13)'; c.lineWidth = 0.1;
+    // Diamonds (mother of pearl), the head string and the foot spot
+    const diamond = (x, y) => {
+      const gr = c.createLinearGradient(x - 0.3, y - 0.3, x + 0.3, y + 0.3);
+      gr.addColorStop(0, '#fffaf0'); gr.addColorStop(1, '#c9c2b4');
+      c.fillStyle = gr;
+      c.beginPath(); c.moveTo(x, y - 0.32); c.lineTo(x + 0.2, y); c.lineTo(x, y + 0.32); c.lineTo(x - 0.2, y); c.closePath(); c.fill();
+    };
+    for (const x of [7, 14, 21, 35, 42, 49]) for (const y of [-M * 0.55, TW + M * 0.55]) diamond(x, y);
+    for (const y of [7, 14, 21]) for (const x of [-M * 0.55, TL + M * 0.55]) diamond(x, y);
+    c.strokeStyle = 'rgba(255, 255, 255, .12)'; c.lineWidth = 0.1;
     c.beginPath(); c.moveTo(P.HEAD_X / U, 0); c.lineTo(P.HEAD_X / U, TW); c.stroke();
-    c.fillStyle = 'rgba(255, 255, 255, .25)';
+    c.fillStyle = 'rgba(255, 255, 255, .28)';
     c.beginPath(); c.arc(P.FOOT[0] / U, P.FOOT[1] / U, 0.18, 0, TAU); c.fill();
   }
 
   // ---------- each frame ----------
-  function ball(c, n, x, y) {
-    c.beginPath(); c.arc(x, y, 1, 0, TAU);
-    if (n >= 9) {
-      c.fillStyle = BALL_COLOURS[0]; c.fill();
-      c.save(); c.clip(); c.fillStyle = ballColour(n); c.fillRect(x - 1, y - 0.56, 2, 1.12); c.restore();
-    } else { c.fillStyle = ballColour(n); c.fill(); }
-    const shine = c.createRadialGradient(x - 0.35, y - 0.4, 0.05, x, y, 1.02);
-    shine.addColorStop(0, 'rgba(255, 255, 255, .6)'); shine.addColorStop(0.32, 'rgba(255, 255, 255, 0)'); shine.addColorStop(1, 'rgba(0, 0, 0, .28)');
-    c.fillStyle = shine;
-    c.beginPath(); c.arc(x, y, 1, 0, TAU); c.fill();
-  }
   function draw(frame) {
     if (!lay || destroyed) return;
     const c = ctx;
@@ -214,21 +272,22 @@ export function createPoolView(root, { onShoot, onMismatch, name = (p) => `Playe
       if (n === 0 && !frame && live && s.hand && place) [x, y] = place;
       if (x >= 0) pos.push([n, x / U, y / U]);
     }
-    transform(c);
-    c.fillStyle = 'rgba(0, 0, 0, .3)';
-    for (const [, x, y] of pos) { c.beginPath(); c.arc(x + 0.12, y + 0.16, 1.02, 0, TAU); c.fill(); }
-    for (const [n, x, y] of pos) ball(c, n, x, y);
-    // Numbers, kept upright whichever way the table is drawn
-    if (lay.k >= 7) {
-      c.setTransform(lay.dpr, 0, 0, lay.dpr, 0, 0);
-      c.font = `700 ${Math.round(lay.k * 0.6)}px system-ui, sans-serif`;
-      c.textAlign = 'center'; c.textBaseline = 'middle';
-      for (const [n, x, y] of pos) {
-        if (n === 0) continue;
-        const [sx, sy] = toScreen(x, y);
-        c.fillStyle = '#fff'; c.beginPath(); c.arc(sx, sy, lay.k * 0.46, 0, TAU); c.fill();
-        c.fillStyle = '#151515'; c.fillText(String(n), sx, sy + lay.k * 0.04);
-      }
+    // Shadows fall to the bottom right of the screen, whichever way the table is drawn
+    const { k, dpr } = lay;
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    for (const [, x, y] of pos) {
+      const [sx, sy] = toScreen(x, y);
+      const sh = c.createRadialGradient(sx + k * 0.22, sy + k * 0.3, k * 0.2, sx + k * 0.22, sy + k * 0.3, k * 1.15);
+      sh.addColorStop(0, 'rgba(0, 0, 0, .42)'); sh.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      c.fillStyle = sh;
+      c.beginPath(); c.arc(sx + k * 0.22, sy + k * 0.3, k * 1.15, 0, TAU); c.fill();
+    }
+    // Balls: round, lit, turned as they've rolled
+    const size = Math.max(6, Math.min(140, Math.round(2 * k * dpr)));
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    for (const [n, x, y] of pos) {
+      const [sx, sy] = toScreen(x, y);
+      c.drawImage(balls.picture(n, size, lay.vertical), Math.round(sx * dpr - size / 2), Math.round(sy * dpr - size / 2));
     }
     if (live && !frame) drawAim(c, s);
   }
@@ -265,38 +324,46 @@ export function createPoolView(root, { onShoot, onMismatch, name = (p) => `Playe
       c.strokeStyle = '#ff6b5e'; c.lineWidth = 0.22;
       c.beginPath(); c.arc(cue.x, cue.y, 1.35, 0, TAU); c.stroke();
     } else if (s.hand) {
-      c.strokeStyle = 'rgba(255, 255, 255, .55)'; c.lineWidth = 0.12; c.setLineDash([0.4, 0.3]);
+      c.strokeStyle = 'rgba(255, 255, 255, .6)'; c.lineWidth = 0.12; c.setLineDash([0.4, 0.3]);
       c.beginPath(); c.arc(cue.x, cue.y, 1.45, 0, TAU); c.stroke(); c.setLineDash([]);
     }
     const hit = trace(s, cue, dx, dy);
     const gx = cue.x + dx * hit.t, gy = cue.y + dy * hit.t;
-    c.strokeStyle = 'rgba(255, 255, 255, .75)'; c.lineWidth = 0.1; c.setLineDash([0.5, 0.45]);
+    c.strokeStyle = 'rgba(255, 255, 255, .8)'; c.lineWidth = 0.1; c.setLineDash([0.5, 0.45]);
     c.beginPath(); c.moveTo(cue.x + dx, cue.y + dy); c.lineTo(gx, gy); c.stroke();
     c.setLineDash([]);
     const fair = hit.ball < 0 || fairFirst(s, info.me, hit.ball);
-    c.strokeStyle = fair ? 'rgba(255, 255, 255, .85)' : '#ff8a7a'; c.lineWidth = 0.1;
-    c.beginPath(); c.arc(gx, gy, 1, 0, TAU); c.stroke();
+    c.strokeStyle = fair ? 'rgba(255, 255, 255, .9)' : '#ff8a7a'; c.lineWidth = 0.1;
+    c.fillStyle = 'rgba(255, 255, 255, .12)';
+    c.beginPath(); c.arc(gx, gy, 1, 0, TAU); c.fill(); c.stroke();
     if (hit.ball > 0) {
       const bx = s.b[2 * hit.ball] / U, by = s.b[2 * hit.ball + 1] / U;
       let nx = bx - gx, ny = by - gy; const nl = Math.hypot(nx, ny) || 1; nx /= nl; ny /= nl;
-      c.strokeStyle = fair ? 'rgba(255, 255, 255, .6)' : 'rgba(255, 138, 122, .6)'; c.lineWidth = 0.14;
+      c.strokeStyle = fair ? 'rgba(255, 255, 255, .65)' : 'rgba(255, 138, 122, .6)'; c.lineWidth = 0.14;
       c.beginPath(); c.moveTo(bx + nx, by + ny); c.lineTo(bx + nx * 7, by + ny * 7); c.stroke();
       let tx = dx - (dx * nx + dy * ny) * nx, ty = dy - (dx * nx + dy * ny) * ny; const tl = Math.hypot(tx, ty);
       if (tl > 0.05) {
         tx /= tl; ty /= tl;
-        c.strokeStyle = 'rgba(255, 255, 255, .28)'; c.lineWidth = 0.1;
+        c.strokeStyle = 'rgba(255, 255, 255, .3)'; c.lineWidth = 0.1;
         c.beginPath(); c.moveTo(gx + tx, gy + ty); c.lineTo(gx + tx * 4, gy + ty * 4); c.stroke();
       }
     } else if (hit.bounce) {
       c.strokeStyle = 'rgba(255, 255, 255, .35)'; c.lineWidth = 0.1;
       c.beginPath(); c.moveTo(gx, gy); c.lineTo(gx + hit.bounce[0] * 5, gy + hit.bounce[1] * 5); c.stroke();
     }
-    // The cue, drawn back further the harder the shot
-    const pull = 1.35 + (power / P.MAX_POWER) * 5;
-    const tx0 = cue.x - dx * pull, ty0 = cue.y - dy * pull, len = 26;
-    const px = -dy, py = dx;
+    // The cue: drawn back as the stick is pulled, its tip where the spin says
+    const back = 1.3 + (pull / P.MAX_POWER) * 6;
+    const px = -dy, py = dx, side = (spin[0] / P.SPIN_MAX) * 0.45;
+    const tx0 = cue.x - dx * back + px * side, ty0 = cue.y - dy * back + py * side, len = 28;
     const grad = c.createLinearGradient(tx0, ty0, tx0 - dx * len, ty0 - dy * len);
-    grad.addColorStop(0, '#5b8fd6'); grad.addColorStop(0.012, '#f3e6c8'); grad.addColorStop(0.62, '#d8b98a'); grad.addColorStop(0.64, '#2b1a10'); grad.addColorStop(1, '#4a2b16');
+    grad.addColorStop(0, '#3d6fb8'); grad.addColorStop(0.012, '#3d6fb8'); grad.addColorStop(0.013, '#f6ecd6'); grad.addColorStop(0.05, '#efe0bf');
+    grad.addColorStop(0.6, '#d9b47c'); grad.addColorStop(0.61, '#1c120b'); grad.addColorStop(0.66, '#2d1a0e'); grad.addColorStop(0.67, '#c9a46a');
+    grad.addColorStop(0.69, '#2d1a0e'); grad.addColorStop(1, '#4a2a14');
+    c.fillStyle = 'rgba(0, 0, 0, .25)';
+    c.beginPath();
+    c.moveTo(tx0 + px * 0.17 + 0.25, ty0 + py * 0.17 + 0.3); c.lineTo(tx0 - px * 0.17 + 0.25, ty0 - py * 0.17 + 0.3);
+    c.lineTo(tx0 - dx * len - px * 0.36 + 0.25, ty0 - dy * len - py * 0.36 + 0.3); c.lineTo(tx0 - dx * len + px * 0.36 + 0.25, ty0 - dy * len + py * 0.36 + 0.3);
+    c.closePath(); c.fill();
     c.fillStyle = grad;
     c.beginPath();
     c.moveTo(tx0 + px * 0.17, ty0 + py * 0.17); c.lineTo(tx0 - px * 0.17, ty0 - py * 0.17);
@@ -305,9 +372,20 @@ export function createPoolView(root, { onShoot, onMismatch, name = (p) => `Playe
   }
 
   // ---------- playing back a shot ----------
+  // Balls turn by how far their surface moved between the frames drawn: version 2 frames say how each
+  // ball spun (so a drawn-back ball turns backwards); version 1 frames only have positions
+  function turnBalls(from, to) {
+    if (!from || !to) return;
+    const spun = from.length === 64 && to.length === 64;
+    for (let n = 0; n < 16; n++) {
+      if (to[2 * n] < 0) continue;
+      if (spun) balls.roll(n, ((to[32 + 2 * n] - from[32 + 2 * n]) | 0) / U, ((to[33 + 2 * n] - from[33 + 2 * n]) | 0) / U);
+      else if (from[2 * n] >= 0) balls.roll(n, (to[2 * n] - from[2 * n]) / U, (to[2 * n + 1] - from[2 * n + 1]) / U);
+    }
+  }
   function play(frames) {
     if (!frames?.length) { draw(); return; }
-    anim = { frames, t0: performance.now() };
+    anim = { frames, t0: performance.now(), at: 0 };
     skipBtn.hidden = false;
     refresh();
     cancelAnimationFrame(raf);
@@ -319,10 +397,12 @@ export function createPoolView(root, { onShoot, onMismatch, name = (p) => `Playe
     const last = anim.frames.length - 1;
     const i = reduce.matches ? last : Math.min(last, Math.floor((now - anim.t0) / FRAME_MS));
     if (i >= last) { finish(); return; }
+    if (i > anim.at) { turnBalls(anim.frames[anim.at], anim.frames[i]); anim.at = i; }
     draw(anim.frames[i]);
     raf = requestAnimationFrame(step);
   }
   function finish() {
+    if (anim) turnBalls(anim.frames[anim.at], anim.frames[anim.frames.length - 1]);
     anim = null;
     skipBtn.hidden = true;
     cancelAnimationFrame(raf); raf = 0;
@@ -331,8 +411,10 @@ export function createPoolView(root, { onShoot, onMismatch, name = (p) => `Playe
 
   // ---------- taking a shot ----------
   const interactive = () => !!(info.myTurn && !anim && !local && shown?.s && !P.over(shown.s) && shown.n === g?.moves.length);
+  const hasSpin = () => shown?.s?.v === 2;
   function prepare(s) {
-    // New turn: put the cue ball somewhere sensible if it's in hand, and aim at the nearest ball I may hit
+    // New turn: put the cue ball somewhere sensible if it's in hand, aim at the nearest ball I may hit,
+    // and hit the middle of the cue ball
     place = s.hand ? spotFor(s) : null;
     const cue = cueAt(s);
     let best = Infinity;
@@ -343,6 +425,7 @@ export function createPoolView(root, { onShoot, onMismatch, name = (p) => `Playe
         if (d < best) { best = d; aim = Math.atan2(y, x); }
       }
     }
+    setSpin(0, 0);
     warn = '';
   }
   function spotFor(s) {
@@ -352,14 +435,16 @@ export function createPoolView(root, { onShoot, onMismatch, name = (p) => `Playe
     for (let r = 1; r <= 24; r++) for (let a = 0; a < 12; a++) tries.push([Math.round(P.HEAD_X + Math.cos(a * TAU / 12) * r * U), Math.round(P.W / 2 + Math.sin(a * TAU / 12) * r * U)]);
     return tries.find(([x, y]) => P.placeOk(s, x, y)) || [P.HEAD_X, P.W / 2];
   }
-  function shoot() {
+  function shoot(p = power) {
     if (!interactive()) return;
     const s = shown.s;
-    const shot = { x: Math.round(Math.cos(aim) * P.DIR_MAX), y: Math.round(Math.sin(aim) * P.DIR_MAX), p: power };
+    const shot = { x: Math.round(Math.cos(aim) * P.DIR_MAX), y: Math.round(Math.sin(aim) * P.DIR_MAX), p: Math.max(1, Math.min(P.MAX_POWER, Math.round(p))) };
     if (shot.x === 0 && shot.y === 0) shot.x = 1;
     if (s.hand) shot.c = place.slice();
+    if (hasSpin() && (spin[0] || spin[1])) shot.s = spin.slice();
     const why = P.illegal(s, shot);
     if (why) { warn = why; refresh(); return; }
+    closeSpin();
     const r = P.shoot(s, shot, { record: true });
     local = { n: shown.n, shot, after: r.s };
     shown = { n: shown.n + 1, s: r.s };
@@ -381,31 +466,47 @@ export function createPoolView(root, { onShoot, onMismatch, name = (p) => `Playe
     warn = '';
     draw();
   }
+  const wrap = (a) => { while (a > Math.PI) a -= TAU; while (a < -Math.PI) a += TAU; return a; };
+  const cancelPull = () => { if (stickDrag) { stickDrag = null; setPull(0); } };
 
+  // Slide on the table: the cue swings round the cue ball, following the finger's angle round it, so the
+  // further out the finger the finer the turn. A quick tap points the cue at the spot.
   canvas.addEventListener('pointerdown', (e) => {
     if (!interactive() || !lay) return;
     fingers.add(e.pointerId);
     if (fingers.size > 1) { // a second finger: a pinch or a scroll, not aiming
       if (drag) { aim = drag.aim0; place = drag.place0; drag = null; draw(); }
+      cancelPull();
       return;
     }
     if (e.button > 0) return;
+    closeSpin();
     const t = toTable(e), cue = cueAt(shown.s);
     const nearCue = cue && (t.x - cue.x) ** 2 + (t.y - cue.y) ** 2 < 2.7 ** 2;
-    drag = { id: e.pointerId, mode: shown.s.hand && nearCue ? 'place' : 'aim', aim0: aim, place0: place?.slice() || null };
-    if (drag.mode === 'aim') aimAt(t);
+    drag = { id: e.pointerId, mode: shown.s.hand && nearCue ? 'place' : 'aim', aim0: aim, place0: place?.slice() || null,
+      x0: e.clientX, y0: e.clientY, at: performance.now(), moved: false, angle: cue ? Math.atan2(t.y - cue.y, t.x - cue.x) : 0 };
     canvas.setPointerCapture?.(e.pointerId);
     e.preventDefault();
   });
   canvas.addEventListener('pointermove', (e) => {
     if (!drag || e.pointerId !== drag.id || fingers.size > 1 || !interactive()) return;
     const t = toTable(e);
-    if (drag.mode === 'place') moveCue(t); else aimAt(t);
+    if (!drag.moved && Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) > 4) drag.moved = true;
+    if (drag.mode === 'place') { moveCue(t); return; }
+    const cue = cueAt(shown.s);
+    if (!cue || !drag.moved) return;
+    const dx = t.x - cue.x, dy = t.y - cue.y;
+    if (dx * dx + dy * dy < 1.2 * 1.2) return; // right on the ball, the angle jumps about
+    const a = Math.atan2(dy, dx);
+    aim = wrap(aim + wrap(a - drag.angle));
+    drag.angle = a;
+    draw();
   });
   const lift = (e) => {
     fingers.delete(e.pointerId);
     if (drag && e.pointerId === drag.id) {
       if (e.type === 'pointercancel') { aim = drag.aim0; place = drag.place0; }
+      else if (drag.mode === 'aim' && !drag.moved && performance.now() - drag.at < 400 && e.clientX != null) aimAt(toTable(e)); // a tap
       const placed = drag.mode === 'place';
       drag = null;
       if (placed && shown?.s?.hand && place && !P.placeOk(shown.s, place[0], place[1])) warn = 'The cue ball can’t go there.';
@@ -415,37 +516,135 @@ export function createPoolView(root, { onShoot, onMismatch, name = (p) => `Playe
   canvas.addEventListener('pointerup', lift);
   canvas.addEventListener('pointercancel', lift);
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
-  canvas.addEventListener('keydown', (e) => {
-    if (!interactive()) return;
+  const keys = (e) => {
+    if (!interactive()) return false;
     const k = e.key;
-    if (k === 'ArrowLeft' || k === 'ArrowRight') aim += (k === 'ArrowRight' ? 1 : -1) * (e.shiftKey ? NUDGE : NUDGE * 10);
+    if (k === 'ArrowLeft' || k === 'ArrowRight') aim = wrap(aim + (k === 'ArrowRight' ? 1 : -1) * (e.shiftKey ? NUDGE / 5 : NUDGE * 10));
     else if (k === 'ArrowUp' || k === 'ArrowDown') setPower(power + (k === 'ArrowUp' ? 5 : -5));
-    else if (k === 'Enter' || k === ' ') { shoot(); e.preventDefault(); return; }
-    else return;
+    else if (k === 'Enter' || k === ' ') { shoot(power); e.preventDefault(); return true; }
+    else return false;
     e.preventDefault();
     draw();
-  });
+    return true;
+  };
+  canvas.addEventListener('keydown', keys);
 
-  // Fine aim: a tap turns a tenth of a degree; holding keeps turning
-  let hold = 0, holdRepeat = 0;
-  const stopHold = () => { clearTimeout(hold); clearInterval(holdRepeat); hold = holdRepeat = 0; };
-  root.querySelectorAll('[data-nudge]').forEach((btn) => {
-    const dir = +btn.dataset.nudge;
-    const nudge = () => { if (interactive()) { aim += dir * NUDGE; draw(); } };
-    btn.addEventListener('pointerdown', (e) => {
-      e.preventDefault(); nudge(); stopHold();
-      hold = setTimeout(() => { holdRepeat = setInterval(nudge, 45); }, 380);
-    });
-    ['pointerup', 'pointerleave', 'pointercancel'].forEach((t) => btn.addEventListener(t, stopHold));
-    btn.addEventListener('click', (e) => { if (e.detail === 0) nudge(); }); // keyboard
-  });
-  function setPower(v) {
-    power = Math.max(1, Math.min(P.MAX_POWER, Math.round(v)));
-    powerIn.value = power; powerN.textContent = power;
+  // The cue stick: pull down to set the power, let go to shoot. Back near the top, it doesn't shoot.
+  function setPull(p) {
+    pull = Math.max(0, Math.min(P.MAX_POWER, Math.round(p)));
+    const frac = pull / P.MAX_POWER;
+    stickFill.style.height = `${frac * 100}%`;
+    stickCue.style.transform = `translateY(${(frac * 72).toFixed(1)}%)`;
+    stickN.textContent = pull ? String(pull) : '';
+    stick.setAttribute('aria-valuenow', String(pull || power));
+    stick.classList.toggle('pulling', pull > 0);
     draw();
   }
-  powerIn.addEventListener('input', () => setPower(+powerIn.value));
-  shootBtn.addEventListener('click', shoot);
+  function setPower(v) {
+    power = Math.max(1, Math.min(P.MAX_POWER, Math.round(v)));
+    stick.setAttribute('aria-valuenow', String(power));
+    stick.setAttribute('aria-valuetext', `Power ${power}`);
+    draw();
+  }
+  stick.addEventListener('pointerdown', (e) => {
+    if (!interactive() || e.button > 0) return;
+    fingers.add(e.pointerId);
+    if (fingers.size > 1) { cancelPull(); return; }
+    closeSpin();
+    const h = stick.getBoundingClientRect?.().height || lay?.h || 300;
+    stickDrag = { id: e.pointerId, y0: e.clientY, span: Math.max(80, h * 0.78) };
+    stick.setPointerCapture?.(e.pointerId);
+    e.preventDefault();
+  });
+  stick.addEventListener('pointermove', (e) => {
+    if (!stickDrag || e.pointerId !== stickDrag.id) return;
+    if (fingers.size > 1 || !interactive()) { cancelPull(); return; }
+    setPull(((e.clientY - stickDrag.y0) / stickDrag.span) * P.MAX_POWER);
+  });
+  const letGo = (e) => {
+    fingers.delete(e.pointerId);
+    if (!stickDrag || e.pointerId !== stickDrag.id) return;
+    const p = pull;
+    stickDrag = null;
+    setPull(0);
+    if (e.type === 'pointercancel') return;
+    if (p >= 2) shoot(p);
+    else if (interactive()) { warn = 'Pull the cue further down to shoot.'; refresh(); }
+  };
+  stick.addEventListener('pointerup', letGo);
+  stick.addEventListener('pointercancel', letGo);
+  stick.addEventListener('keydown', (e) => keys(e));
+  stick.addEventListener('contextmenu', (e) => e.preventDefault());
+
+  // The fine-aim wheel: dragging sideways turns the cue very slowly
+  function paintWheel() { ridges.style.backgroundPositionX = `${((aim / WHEEL) % 4000).toFixed(1)}px`; }
+  wheel.addEventListener('pointerdown', (e) => {
+    if (!interactive() || e.button > 0) return;
+    closeSpin();
+    wheelDrag = { id: e.pointerId, x0: e.clientX, aim0: aim };
+    wheel.setPointerCapture?.(e.pointerId);
+    e.preventDefault();
+  });
+  wheel.addEventListener('pointermove', (e) => {
+    if (!wheelDrag || e.pointerId !== wheelDrag.id || !interactive()) return;
+    aim = wrap(wheelDrag.aim0 + (e.clientX - wheelDrag.x0) * WHEEL);
+    paintWheel(); draw();
+  });
+  const wheelUp = (e) => { if (wheelDrag && e.pointerId === wheelDrag.id) wheelDrag = null; };
+  wheel.addEventListener('pointerup', wheelUp);
+  wheel.addEventListener('pointercancel', wheelUp);
+  wheel.addEventListener('keydown', (e) => {
+    if (!interactive() || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
+    aim = wrap(aim + (e.key === 'ArrowRight' ? 1 : -1) * (e.shiftKey ? NUDGE / 5 : NUDGE));
+    paintWheel(); draw(); e.preventDefault();
+  });
+
+  // Spin: where the cue hits the cue ball. High follows, low draws, the sides bend the bounce off a cushion.
+  function spinWords([x, y]) {
+    if (!x && !y) return 'Middle: no spin. Close up the cue ball stops; further away it rolls on.';
+    const v = y > 25 ? 'follow: it carries on after the hit' : y < -25 ? 'draw: it comes back after the hit' : '';
+    const h = x > 25 ? 'right spin: it bends right off a cushion' : x < -25 ? 'left spin: it bends left off a cushion' : '';
+    const t = [v, h].filter(Boolean).join(', and ');
+    return t ? t[0].toUpperCase() + t.slice(1) + '.' : 'A touch off the middle.';
+  }
+  function setSpin(x, y) {
+    let sx = Math.round(x), sy = Math.round(y);
+    const l = Math.hypot(sx, sy);
+    if (l > P.SPIN_MAX) { sx = Math.trunc((sx * P.SPIN_MAX) / l); sy = Math.trunc((sy * P.SPIN_MAX) / l); }
+    spin = [sx, sy];
+    const left = `${50 + (sx / P.SPIN_MAX) * 38}%`, top = `${50 - (sy / P.SPIN_MAX) * 38}%`;
+    spinDot.style.left = left; spinDot.style.top = top;
+    spinMini.style.left = left; spinMini.style.top = top;
+    const words = spinWords(spin);
+    spinHelp.textContent = words;
+    spinBtn.setAttribute('aria-label', `Spin: ${words}`);
+    spinBtn.classList.toggle('set', !!(sx || sy));
+    draw();
+  }
+  function openSpin() { if (!hasSpin() || !interactive()) return; spinPanel.hidden = false; spinBtn.setAttribute('aria-expanded', 'true'); spinBall.focus?.(); }
+  function closeSpin() { if (spinPanel.hidden) return; spinPanel.hidden = true; spinBtn.setAttribute('aria-expanded', 'false'); }
+  spinBtn.addEventListener('click', () => (spinPanel.hidden ? openSpin() : closeSpin()));
+  let spinDrag = null;
+  const spinAt = (e) => {
+    const r = spinBall.getBoundingClientRect?.();
+    if (!r?.width) return;
+    const rad = (r.width / 2) * 0.76;
+    setSpin(((e.clientX - (r.left + r.width / 2)) / rad) * P.SPIN_MAX, (-(e.clientY - (r.top + r.height / 2)) / rad) * P.SPIN_MAX);
+  };
+  spinBall.addEventListener('pointerdown', (e) => { spinDrag = e.pointerId; spinBall.setPointerCapture?.(e.pointerId); spinAt(e); e.preventDefault(); });
+  spinBall.addEventListener('pointermove', (e) => { if (spinDrag === e.pointerId) spinAt(e); });
+  const spinUp = (e) => { if (spinDrag === e.pointerId) spinDrag = null; };
+  spinBall.addEventListener('pointerup', spinUp);
+  spinBall.addEventListener('pointercancel', spinUp);
+  spinBall.addEventListener('keydown', (e) => {
+    const step = 20, map = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, step], ArrowDown: [0, -step] };
+    if (map[e.key]) { setSpin(spin[0] + map[e.key][0], spin[1] + map[e.key][1]); e.preventDefault(); }
+    else if (e.key === 'Escape' || e.key === 'Enter') { closeSpin(); spinBtn.focus?.(); e.preventDefault(); e.stopPropagation(); }
+  });
+  $('[data-spin-reset]').addEventListener('click', () => setSpin(0, 0));
+  $('[data-spin-done]').addEventListener('click', () => { closeSpin(); spinBtn.focus?.(); });
+  spinPanel.addEventListener('pointerdown', (e) => { if (e.target === spinPanel) closeSpin(); }); // a tap beside the card
+
   skipBtn.addEventListener('click', finish);
 
   // ---------- the words around the table ----------
@@ -454,24 +653,31 @@ export function createPoolView(root, { onShoot, onMismatch, name = (p) => `Playe
     const live = interactive();
     if (live && prepared !== shown.n) { prepared = shown.n; prepare(s); }
     controls.hidden = !live;
+    spinBtn.hidden = !hasSpin();
+    stick.classList.toggle('off', !live);
+    stick.setAttribute('aria-disabled', live ? 'false' : 'true');
+    if (!live) { cancelPull(); closeSpin(); }
     caption.textContent = anim ? '' : s ? lastShotText(s, name, mine) : '';
     let hint = '';
     if (live) {
       const badSpot = s.hand && place && !P.placeOk(s, place[0], place[1]);
-      shootBtn.disabled = !!badSpot;
+      stick.classList.toggle('blocked', !!badSpot);
       // Instructions only while they're new (the first shots) or when the cue ball needs placing
-      hint = warn || (s.hand === 2 ? 'Drag the cue ball to place it behind the line, then drag on the table to aim.'
-        : s.hand ? 'Ball in hand: drag the cue ball anywhere, then drag on the table to aim.'
-          : s.shots < 3 ? 'Drag on the table to aim, set the power, then tap Shoot.' : '');
+      hint = warn || (s.hand === 2 ? 'Drag the cue ball to put it behind the line. Slide on the table to aim, then pull the cue down and let go.'
+        : s.hand ? 'Ball in hand: drag the cue ball anywhere. Slide on the table to aim, then pull the cue down and let go.'
+          : s.shots < 3 ? `Slide on the table to aim. Pull the cue down on the left and let go to shoot.${hasSpin() ? ' The ball below the table sets spin.' : ''}` : '');
     }
     hintEl.textContent = hint;
     hintEl.hidden = !hint;
+    paintWheel();
     draw();
   }
 
   // ---------- keeping up with the server ----------
-  const sameShot = (m, shot) => m.x === shot.x && m.y === shot.y && m.p === shot.p && (m.c?.[0] ?? null) === (shot.c?.[0] ?? null) && (m.c?.[1] ?? null) === (shot.c?.[1] ?? null);
-  const storedState = (moves) => P.current(moves.map((x) => x.m), g.id);
+  const sameSpin = (a, b) => (a?.[0] || 0) === (b?.[0] || 0) && (a?.[1] || 0) === (b?.[1] || 0);
+  const sameShot = (m, shot) => m.x === shot.x && m.y === shot.y && m.p === shot.p && (m.c?.[0] ?? null) === (shot.c?.[0] ?? null) && (m.c?.[1] ?? null) === (shot.c?.[1] ?? null) && sameSpin(m.s, shot.s);
+  const rules = () => g?.rules || 1;
+  const storedState = (moves) => P.current(moves.map((x) => x.m), g.id, rules());
   function snap() {
     anim = null; skipBtn.hidden = true;
     const moves = g.moves;
@@ -501,7 +707,7 @@ export function createPoolView(root, { onShoot, onMismatch, name = (p) => `Playe
     } else if (local) {
       snap(); // refused, or the game moved on without it
     } else if (n === shown.n + 1 && moves[n - 1].m?.r) {
-      const before = n >= 2 ? moves[n - 2].m?.r || shown.s : P.newGame(g.id);
+      const before = n >= 2 ? moves[n - 2].m?.r || shown.s : P.newGame(g.id, rules());
       const res = P.check(before, moves[n - 1].m, { record: true });
       if (!res.ok) mismatch(n, res.mine, moves[n - 1].m.r.h);
       shown = { n, s: res.s }; // on a mismatch, the server's: the replay ends there
@@ -525,10 +731,13 @@ export function createPoolView(root, { onShoot, onMismatch, name = (p) => `Playe
     get busy() { return !!anim || !!local; },
     get layout() { return lay; },
     get aim() { return aim; },
+    get power() { return power; },
+    get spin() { return spin.slice(); },
     get place() { return place?.slice() || null; },
+    get turns() { return balls.turns; }, // how each ball is turned (tests)
     destroy() {
       destroyed = true;
-      cancelAnimationFrame(raf); stopHold();
+      cancelAnimationFrame(raf);
       ro.disconnect();
       window.visualViewport?.removeEventListener('resize', onViewport);
       removeEventListener('orientationchange', onViewport);
