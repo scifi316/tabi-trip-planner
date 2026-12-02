@@ -181,7 +181,7 @@ export function openGame(id) {
 
 function sideHtml(g) {
   const watching = !isPlayer(g);
-  return `<div class="g-players">${playerHtml(g, g.first)}${playerHtml(g, second(g))}</div>${g.kind === 'golf' && g.status !== 'invited' ? scorecardHtml(g) : ''}
+  return `<div class="g-players">${playerHtml(g, g.first)}${playerHtml(g, second(g))}</div>
         <p class="g-status ${tone(g)}" role="status" aria-live="polite">${esc(statusText(g))}${watching && g.status === 'active' ? ' <span class="g-live">Live</span>' : ''}</p>
         ${watching ? '<p class="help">You’re watching. Only the two players can move.</p>' : g.status === 'active' && !myTurn(g) && !g.pending ? '<p class="help">You’ll get a notification when it’s your turn, if you leave this screen.</p>' : ''}
         <div class="g-actions">${actionsHtml(g)}</div>`;
@@ -203,7 +203,7 @@ function renderGolf(g) {
   sheet.setHead(`<div class="grow"><h2>${esc(gameName(g))}</h2><div class="sub">${esc(first(g.players[0]))} and ${esc(first(g.players[1]))}, in ${esc(chatName(g.chat))}${watching ? ' · watching' : ''}</div></div>`);
   if (!golfView || golfView.gameId !== g.id) {
     golfView?.destroy();
-    sheet.body.innerHTML = `<div class="game-wrap golf"><div class="game-side"></div><div class="game-board golf-board"></div></div>`;
+    sheet.body.innerHTML = `<div class="game-wrap golf"><div class="game-side"></div><div class="game-board golf-board"></div><div class="golf-score"></div></div>`;
     golfView = createGolfView(sheet.body.querySelector('.golf-board'), {
       onShoot: (shot) => {
         aimLast = null; clearTimeout(aimTimer); clearTimeout(aimAlive);
@@ -217,6 +217,7 @@ function renderGolf(g) {
     golfView.gameId = g.id;
   }
   sheet.body.querySelector('.game-side').innerHTML = sideHtml(g);
+  sheet.body.querySelector('.golf-score').innerHTML = g.status === 'invited' ? '' : scorecardHtml(g); // under the course, so the course comes first on a phone
   golfView.update(g, { me: playerNo(g, meId()), myTurn: myTurn(g) });
 }
 

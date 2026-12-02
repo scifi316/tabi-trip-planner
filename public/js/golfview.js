@@ -33,10 +33,10 @@ export function createGolfView(root, { onShoot, onAim, name = (p) => `Player ${p
 
   // ---------- size ----------
   function measure() {
-    const w = Math.max(160, stage.clientWidth || 300);
+    const w = Math.max(160, root.clientWidth || 300); // the board's width (the stage shrinks to the canvas)
     const vh = window.visualViewport?.height || innerHeight;
     const wide = matchMedia('(min-width: 640px) and (orientation: landscape)').matches;
-    const hAvail = Math.max(260, vh - (wide ? 150 : 300));
+    const hAvail = Math.max(240, vh - (wide ? 215 : 340)); // wide: the players sit beside the course
     const cw = Math.floor(Math.min(w, (hAvail * G.W) / G.H, 460));
     const dpr = Math.min(3, window.devicePixelRatio || 1);
     if (lay && lay.cw === cw && lay.dpr === dpr && lay.hole === s.hole) return;
@@ -249,7 +249,7 @@ export function createGolfView(root, { onShoot, onAim, name = (p) => `Player ${p
   }
 
   const ro = new ResizeObserver(() => measure());
-  ro.observe(stage);
+  ro.observe(root);
   return {
     update, remote: setRemote,
     get busy() { return !!anim; },

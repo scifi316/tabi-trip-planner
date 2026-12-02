@@ -1990,8 +1990,13 @@ button.c4-col:not([disabled]):hover .c4-cell.next, button.c4-col:focus-visible .
 .golf-card .sum { font-weight: 700; }
 .sheet.game-sheet.golf { max-height: calc(100dvh - var(--safe-t) - 10px); }
 @media (min-width: 900px) { .sheet.game-sheet.golf { width: min(760px, calc(100vw - 132px)); max-height: calc(100dvh - 32px); } }
+/* Phones: players, the course, then the scorecard. Wide: players and scorecard beside the course. */
+.game-wrap.golf { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-areas: "side" "board" "score"; gap: 12px; }
+.game-wrap.golf .game-side { grid-area: side; }
+.game-wrap.golf .golf-board { grid-area: board; }
+.game-wrap.golf .golf-score { grid-area: score; margin-top: 2px; }
 @media (min-width: 640px) and (orientation: landscape) {
-  .game-wrap.golf { align-items: flex-start; }
-  .game-wrap.golf .game-board { flex: 1 1 auto; }
-  .game-wrap.golf .game-side { flex: 0 0 220px; }
+  .game-wrap.golf { grid-template-columns: 240px minmax(0, 1fr); grid-template-rows: auto 1fr; grid-template-areas: "side board" "score board"; align-items: start; }
+  .game-wrap.golf .game-side { display: flex; flex-direction: column; gap: 10px; }
+  .game-wrap.golf .g-players { flex-direction: column; }
 }
