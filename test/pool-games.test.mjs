@@ -65,7 +65,7 @@ before(async () => {
 after(async () => { for (const w of Object.values(people)) w.p?.close(); await app.close(); db.close(); fs.rmSync(DIR, { recursive: true, force: true }); });
 
 const K = () => people.kenny, S = () => people.sam, M = () => people.mia;
-const stateOf = (g) => P.current(g.moves.map((x) => x.m), g.id);
+const stateOf = (g) => P.current(g.moves.map((x) => x.m), g.id, g.rules);
 const whoseTurn = (g) => (stateOf(g).next === 1 ? g.first : g.players.find((id) => id !== g.first));
 const byId = (id) => Object.values(people).find((w) => w.id === id);
 let game;
@@ -81,8 +81,9 @@ async function newGame(from, to) {
 test('a pool challenge makes a pool game, racked from its own id, that the challenger breaks', async () => {
   game = await newGame(K(), S());
   assert.equal(game.kind, 'pool'); assert.equal(game.status, 'active'); assert.equal(game.first, K().id);
+  assert.equal(game.rules, P.VERSION, 'a new game uses the newest physics (spin)');
   const s = stateOf(game);
-  assert.deepEqual(s.b, P.newGame(game.id).b);
+  assert.deepEqual(s.b, P.newGame(game.id, game.rules).b);
   assert.equal(s.hand, 2, 'the break: ball in hand behind the line');
   assert.equal(whoseTurn(game), K().id);
   assert.ok(await until(() => M().p.games.get(game.id)?.kind === 'pool'), 'everyone in the chat can watch');
@@ -104,7 +105,7 @@ test('the break: the cue ball must be put down behind the line, by the right pla
   const r = await K().p.op('game.move', { id: game.id, seq: 0, move: brk, clientId: 'k-break' });
   assert.equal(r.ok, true, r.error);
   const stored = r.g.moves[0].m;
-  const mine = P.play(P.newGame(game.id), P.parse(brk));
+  const mine = P.play(P.newGame(game.id, game.rules), P.parse(brk));
   assert.equal(stored.r.h, mine.h, 'the server stored the same result this test computes: same physics');
   assert.deepEqual({ x: stored.x, y: stored.y, p: stored.p, c: stored.c }, brk);
   const again = await K().p.op('game.move', { id: game.id, seq: 0, move: brk, clientId: 'k-break' });
@@ -221,6 +222,32 @@ test('after a scratch, the next player must put the cue ball somewhere free', as
     if (done) return;
   }
   assert.fail('no foul came up to test ball in hand');
+});
+
+test('spin: a shot carries where the tip hits, the server plays it with spin, and bad spin is refused', async () => {
+  const g = await newGame(K(), M());
+  const brk = { x: 65000, y: 300, p: 100, c: [P.HEAD_X - P.R * 2, P.W / 2], s: [20, -60] };
+  const bad = await K().p.op('game.move', { id: g.id, seq: 0, move: { ...brk, s: [90, 90] }, clientId: 'spin-bad' });
+  assert.equal(bad.ok, false, 'outside the cue ball');
+  const r = await K().p.op('game.move', { id: g.id, seq: 0, move: brk, clientId: 'spin-ok' });
+  assert.equal(r.ok, true, r.error);
+  assert.deepEqual(r.g.moves[0].m.s, [20, -60], 'stored with the shot, so every phone replays it the same');
+  const mine = P.play(P.newGame(g.id, 2), P.parse(brk));
+  assert.equal(r.g.moves[0].m.r.h, mine.h);
+  assert.notEqual(mine.h, P.play(P.newGame(g.id, 2), P.parse({ ...brk, s: null })).h, 'and the spin made a difference');
+  await byId(whoseTurn(r.g)).p.op('game.resign', { id: g.id });
+});
+
+test('a game started before spin keeps its physics to the end', async () => {
+  const g = await newGame(K(), M());
+  db.prepare('UPDATE games SET rules = NULL WHERE id = ?').run(g.id); // as every game from before 1.8.22
+  const brk = { x: 65000, y: 300, p: 100, c: [P.HEAD_X - P.R * 2, P.W / 2], s: [0, -80] };
+  const r = await K().p.op('game.move', { id: g.id, seq: 0, move: brk, clientId: 'old-1' });
+  assert.equal(r.ok, true, r.error);
+  assert.equal(r.g.rules, 1);
+  assert.equal(r.g.moves[0].m.r.v, 1);
+  assert.equal(r.g.moves[0].m.r.h, P.play(P.newGame(g.id, 1), P.parse({ ...brk, s: null })).h, 'version 1 physics, spin ignored');
+  await byId(whoseTurn(r.g)).p.op('game.resign', { id: g.id });
 });
 
 test('a phone’s replay mismatch report shows in the developer console’s App errors', async () => {

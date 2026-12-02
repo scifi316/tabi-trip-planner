@@ -33,7 +33,7 @@ export function pickShot(s, rnd = Math.random) {
       const cut = Math.acos(Math.max(-1, Math.min(1, (ax * tx + ay * ty) / (al * tl))));
       if (cut > 1.2) continue;
       const score = cut + (al + tl) / (P.L * 4);
-      if (!best || score < best.score) best = { score, ax, ay, dist: al + tl };
+      if (!best || score < best.score) best = { score, ax, ay, dist: al + tl, cut };
     }
   }
   if (s.shots === 0 || !best) { // the break, or nothing pottable: hit the nearest fair ball full
@@ -49,6 +49,12 @@ export function pickShot(s, rnd = Math.random) {
   shot.x = Math.round((best.ax / len) * P.DIR_MAX);
   shot.y = Math.round((best.ay / len) * P.DIR_MAX);
   shot.p = s.shots === 0 ? 100 : Math.max(20, Math.min(95, Math.round(25 + (best.dist / P.L) * 45 + rnd() * 20)));
+  // Version 2 has spin: some draw on a near-straight pot (so the cue ball doesn't follow the ball in),
+  // otherwise a little of anything. Version 1 games draw nothing extra from rnd, so their recordings stay.
+  if (s.v === 2 && s.shots > 0) {
+    const [side, top] = best.cut != null && best.cut < 0.3 ? [(rnd() - 0.5) * 30, -45 - rnd() * 30] : [(rnd() - 0.5) * 70, (rnd() - 0.5) * 70];
+    shot.s = [Math.round(side), Math.round(top)];
+  }
   return P.parse(shot);
 }
 
@@ -57,9 +63,9 @@ export function seeded(seed) {
   let a = seed * 2654435761 >>> 0;
   return () => { a = (Math.imul(a ^ (a >>> 15), 2246822507) + 0x9e3779b9) >>> 0; return a / 4294967296; };
 }
-export function record(seed) {
+export function record(seed, v = 1) {
   const rnd = seeded(seed);
-  let s = P.newGame(seed);
+  let s = P.newGame(seed, v);
   const shots = [], hashes = [], fouls = {};
   while (!P.over(s) && shots.length < 90) {
     const shot = pickShot(s, rnd);
@@ -67,6 +73,6 @@ export function record(seed) {
     shots.push(shot); hashes.push(s.h);
     if (s.last.foul) fouls[s.last.foul] = (fouls[s.last.foul] || 0) + 1;
   }
-  return { seed, shots, hashes, fouls, end: s.why, winner: s.winner, hand: shots.filter((x) => x.c).length };
+  return { seed, v, shots, hashes, fouls, end: s.why, winner: s.winner, hand: shots.filter((x) => x.c).length };
 }
 

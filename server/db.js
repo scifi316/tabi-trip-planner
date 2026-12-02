@@ -390,6 +390,7 @@ export function openDb(dataDir) {
   add('users', 'recovery_pending', 'TEXT');
   add('users', 'recovery_ack_at', 'INTEGER');
   add('chat_messages', 'game_id', 'INTEGER'); // a game's card in the chat (kind 'game')
+  add('games', 'rules', 'INTEGER'); // pool's physics: 2 (spin) for games started from 1.8.22; empty is 1
   restoreFormerMembers(db);
   return db;
 }

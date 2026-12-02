@@ -32,7 +32,7 @@ export function poolNow(g) {
   const key = `${g.moves.length}:${g.moves[g.moves.length - 1]?.m?.r?.h || ''}:${g.pending?.clientId || ''}`;
   const hit = poolCache.get(g.id);
   if (hit?.key === key) return hit.s;
-  let s = pool.current(g.moves.map((m) => m.m), g.id);
+  let s = pool.current(g.moves.map((m) => m.m), g.id, g.rules || 1);
   if (g.pending && g.status === 'active') {
     const shot = pool.parse(g.pending.m);
     if (shot && pool.legal(s, shot)) s = pool.play(s, shot);

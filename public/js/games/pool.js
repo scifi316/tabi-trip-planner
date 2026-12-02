@@ -133,13 +133,17 @@ function rack(seed) {
 //   g: 0 | 1 | 2,             player 1's group: 0 open table, 1 solids, 2 stripes (player 2 has the other)
 //   hand: 0 | 1 | 2,          ball in hand: 1 anywhere, 2 behind the head string (the break)
 //   shots, winner: 0 | 1 | 2, why: how it ended,
-//   last: what the last shot did, h: the hash
+//   last: what the last shot did, h: the hash,
+//   v: 1 | 2,                 which physics: 2 has spin (games started from 1.8.22); 1 stays for games before
 // }
-export function newGame(seed = 1) {
-  return seal({ v: 1, b: rack(seed), next: 1, g: 0, hand: 2, shots: 0, winner: 0, why: '', last: null });
+export const VERSION = 2;
+export function newGame(seed = 1, v = 1) {
+  return seal({ v: v === 2 ? 2 : 1, b: rack(seed), next: 1, g: 0, hand: 2, shots: 0, winner: 0, why: '', last: null });
 }
 function seal(s) {
-  s.h = hashInts([...s.b, s.next, s.g, s.hand, s.shots, s.winner]);
+  const ints = [...s.b, s.next, s.g, s.hand, s.shots, s.winner];
+  if (s.v === 2) ints.push(2); // version 1's hashes stay exactly as they were
+  s.h = hashInts(ints);
   return s;
 }
 export const over = (s) => s.winner !== 0;
@@ -158,7 +162,8 @@ export const onTheEight = (s, p) => { const g = groupOf(s, p); return g !== 0 &&
 // already has the finer control.
 export const speedOf = (p) => SPEED_MIN + div((SPEED_MAX - SPEED_MIN) * (p - 1), MAX_POWER - 1);
 
-// A shot as sent by a phone: { x, y } direction, p power, c [x, y] cue ball placement (ball in hand only)
+// A shot as sent by a phone: { x, y } direction, p power, c [x, y] cue ball placement (ball in hand only),
+// s [side, top] spin: where the tip hits, each from −100 to 100 within a circle (version 2 only)
 export function parse(m) {
   if (!m || typeof m !== 'object') return null;
   const int = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
@@ -167,6 +172,11 @@ export function parse(m) {
   if (m.c != null) {
     if (!Array.isArray(m.c) || m.c.length !== 2 || !int(m.c[0], 0, L) || !int(m.c[1], 0, W)) return null;
     shot.c = [m.c[0], m.c[1]];
+  }
+  if (m.s != null) {
+    if (!Array.isArray(m.s) || m.s.length !== 2 || !int(m.s[0], -SPIN_MAX, SPIN_MAX) || !int(m.s[1], -SPIN_MAX, SPIN_MAX)
+      || m.s[0] * m.s[0] + m.s[1] * m.s[1] > SPIN_MAX * SPIN_MAX) return null;
+    if (m.s[0] || m.s[1]) shot.s = [m.s[0], m.s[1]];
   }
   return shot;
 }
@@ -345,6 +355,206 @@ export function simulate(start, vx0, vy0, { record = false } = {}) {
   return { b, first, railAfter, potted, steps: step, collisions, frames };
 }
 
+// ---------- physics, version 2: spin (games started from 1.8.22) ----------
+// Every ball also carries the speed its spin would roll it at (sx, sy). A ball rolling naturally has
+// spin equal to its velocity. When they differ the ball is sliding, and the cloth pulls them together:
+// the velocity changes by SLIDE a step and the spin by 5/2 of that (a solid ball), until they meet at
+// v − 2/7 of the difference. That one rule gives the stun (struck in the middle: slides, then rolls),
+// follow (struck high: carries on after a full hit), and draw (struck low: comes back). Balls hitting
+// each other only exchange velocity, so a full hit stops the cue ball's velocity but not its spin.
+// Side spin (e) is turning about the vertical; at a cushion half of it becomes speed along the cushion.
+// Rolling friction carries its remainders from step to step, so a slow ball keeps a straight line.
+const SLIDE = 30;                         // sliding friction, units per step² (5× rolling)
+export const SPIN_MAX = 100;              // a shot's spin: where the tip hits, in hundredths of the largest offset
+const SPIN_K = [5, 4];                    // at the largest offset the spin is 5/4 of the shot's speed
+const SPEED2_MIN = 360, SPEED2_MAX = 23000; // sliding costs speed, so version 2 hits a little harder
+export const speedOf2 = (p) => SPEED2_MIN + div((SPEED2_MAX - SPEED2_MIN) * (p - 1), MAX_POWER - 1);
+
+// Frames from version 2 have 64 numbers: the 32 positions, then how far each ball's surface has turned
+// (x then y, wrapping), so a drawing can spin a ball backwards on a draw shot.
+export function simulate2(start, vx0, vy0, spin = null, { record = false } = {}) {
+  const x = new Array(16), y = new Array(16), on = new Array(16);
+  const vx = new Array(16).fill(0), vy = new Array(16).fill(0), sx = new Array(16).fill(0), sy = new Array(16).fill(0);
+  const cx = new Array(16).fill(0), cy = new Array(16).fill(0), e = new Array(16).fill(0), rx = new Array(16).fill(0), ry = new Array(16).fill(0);
+  const gx = new Array(16).fill(0), gy = new Array(16).fill(0), hx = new Array(16).fill(0), hy = new Array(16).fill(0); // sliding's remainders
+  for (let n = 0; n < 16; n++) { x[n] = start[2 * n]; y[n] = start[2 * n + 1]; on[n] = x[n] >= 0; }
+  vx[0] = vx0; vy[0] = vy0;
+  const side = spin ? spin[0] : 0, top = spin ? spin[1] : 0;
+  // The tip: high or low along the shot, left or right about the vertical
+  sx[0] = div(vx0 * top * SPIN_K[0], SPIN_MAX * SPIN_K[1]);
+  sy[0] = div(vy0 * top * SPIN_K[0], SPIN_MAX * SPIN_K[1]);
+  e[0] = div(isqrt(vx0 * vx0 + vy0 * vy0) * side * SPIN_K[0], SPIN_MAX * SPIN_K[1]);
+  let first = -1, railAfter = false, step = 0, collisions = 0;
+  const potted = [], frames = record ? [] : null;
+  const snap = () => {
+    const f = new Int32Array(64);
+    for (let n = 0; n < 16; n++) { f[2 * n] = on[n] ? x[n] : -1; f[2 * n + 1] = on[n] ? y[n] : -1; f[32 + 2 * n] = rx[n] | 0; f[33 + 2 * n] = ry[n] | 0; }
+    frames.push(f);
+  };
+  if (record) snap();
+  const still = (n) => { vx[n] = vy[n] = sx[n] = sy[n] = cx[n] = cy[n] = gx[n] = gy[n] = hx[n] = hy[n] = e[n] = 0; };
+  const fresh = (n) => { cx[n] = cy[n] = gx[n] = gy[n] = hx[n] = hy[n] = 0; };
+  const pot = (n, pocket) => { on[n] = false; still(n); potted.push({ n, pocket, step }); if (first >= 0) railAfter = true; };
+  const DD = D * D, SLIP_END = div(SLIDE * 7, 2);
+
+  let moving = true;
+  while (moving && step < MAX_STEPS) {
+    step++;
+    for (let n = 0; n < 16; n++) {
+      if (!on[n] || (vx[n] === 0 && vy[n] === 0 && sx[n] === 0 && sy[n] === 0)) continue;
+      const ux = vx[n] - sx[n], uy = vy[n] - sy[n];
+      if (ux !== 0 || uy !== 0) {
+        // Sliding
+        const u = isqrt(ux * ux + uy * uy);
+        if (u <= SLIP_END) { vx[n] -= div(2 * ux, 7); vy[n] -= div(2 * uy, 7); sx[n] = vx[n]; sy[n] = vy[n]; fresh(n); }
+        else {
+          // Along the slip: SLIDE off the velocity and 5/2 of it onto the spin, the remainders carried over
+          const ax = ux * SLIDE + gx[n], ay = uy * SLIDE + gy[n];
+          const dx = div(ax, u), dy = div(ay, u);
+          gx[n] = ax - dx * u; gy[n] = ay - dy * u;
+          const bx = ux * SLIDE * 5 + hx[n], by = uy * SLIDE * 5 + hy[n];
+          const ex = div(bx, 2 * u), ey = div(by, 2 * u);
+          hx[n] = bx - ex * 2 * u; hy[n] = by - ey * 2 * u;
+          vx[n] -= dx; vy[n] -= dy; sx[n] += ex; sy[n] += ey;
+          cx[n] = cy[n] = 0;
+        }
+      } else {
+        // Rolling
+        const s = isqrt(vx[n] * vx[n] + vy[n] * vy[n]);
+        if (s <= ROLL) { still(n); continue; }
+        const nx = vx[n] * (s - ROLL) + cx[n], ny = vy[n] * (s - ROLL) + cy[n];
+        vx[n] = div(nx, s); vy[n] = div(ny, s);
+        cx[n] = nx - vx[n] * s; cy[n] = ny - vy[n] * s;
+        sx[n] = vx[n]; sy[n] = vy[n];
+      }
+      if (e[n] !== 0) e[n] = div(e[n] * 1023, 1024);
+      x[n] += vx[n]; y[n] += vy[n];
+      rx[n] = (rx[n] + sx[n]) | 0; ry[n] = (ry[n] + sy[n]) | 0;
+    }
+    // Pockets (as version 1)
+    for (let n = 0; n < 16; n++) {
+      if (!on[n]) continue;
+      const px = x[n], py = y[n];
+      if (px > 2 * R && px < L - 2 * R && py > 2 * R && py < W - 2 * R) continue;
+      if (px < 0 || px > L || py < 0 || py > W || mouthOf(px, py)) { pot(n, nearestPocket(px, py)); continue; }
+      for (let k = 0; k < 6; k++) {
+        const [qx, qy, qr] = POCKETS[k];
+        if ((px - qx) ** 2 + (py - qy) ** 2 < qr * qr) { pot(n, k); break; }
+      }
+    }
+    // Balls on balls (as version 1): velocity only, spin carries on
+    for (let i = 0; i < 15; i++) {
+      if (!on[i]) continue;
+      for (let j = i + 1; j < 16; j++) {
+        if (!on[j]) continue;
+        let dx = x[j] - x[i], dy = y[j] - y[i];
+        if (dx >= D || dx <= -D || dy >= D || dy <= -D) continue;
+        const dd = dx * dx + dy * dy;
+        if (dd >= DD) continue;
+        const rvx = vx[j] - vx[i], rvy = vy[j] - vy[i];
+        const dv = dx * rvx + dy * rvy;
+        if (dv >= 0) continue;
+        const vv = rvx * rvx + rvy * rvy;
+        const disc = BigInt(dv) * BigInt(dv) - BigInt(vv) * BigInt(dd - DD);
+        let back = Number(((BigInt(dv) + isqrtBig(disc)) * BigInt(FRAC)) / BigInt(vv));
+        back = back < 0 ? 0 : back > FRAC ? FRAC : back;
+        x[i] -= div(vx[i] * back, FRAC); y[i] -= div(vy[i] * back, FRAC);
+        x[j] -= div(vx[j] * back, FRAC); y[j] -= div(vy[j] * back, FRAC);
+        dx = x[j] - x[i]; dy = y[j] - y[i];
+        const nn = dx * dx + dy * dy || 1;
+        const along = BigInt((vx[j] - vx[i]) * dx + (vy[j] - vy[i]) * dy);
+        const kx = Number((BigInt(dx) * along * KISS[0]) / (KISS[1] * BigInt(nn)));
+        const ky = Number((BigInt(dy) * along * KISS[0]) / (KISS[1] * BigInt(nn)));
+        vx[i] += kx; vy[i] += ky; vx[j] -= kx; vy[j] -= ky;
+        fresh(i); fresh(j);
+        x[i] += div(vx[i] * back, FRAC); y[i] += div(vy[i] * back, FRAC);
+        x[j] += div(vx[j] * back, FRAC); y[j] += div(vy[j] * back, FRAC);
+        collisions++;
+        if (first < 0 && i === 0) first = j;
+      }
+    }
+    // Cushions: into the cushion the ball bounces and rolls off; along it the spin carries on; side spin
+    // kicks it along the cushion, to the right of its way in for right-hand spin
+    for (let n = 0; n < 16; n++) {
+      if (!on[n]) continue;
+      const px = x[n], py = y[n];
+      const nearTop = py < R, nearBottom = py > W - R, nearLeft = px < R, nearRight = px > L - R;
+      if (!nearTop && !nearBottom && !nearLeft && !nearRight) continue;
+      const onLong = (px >= LONG_RAILS[0][0] && px <= LONG_RAILS[0][1]) || (px >= LONG_RAILS[1][0] && px <= LONG_RAILS[1][1]);
+      const onShort = py >= SHORT_RAIL[0] && py <= SHORT_RAIL[1];
+      let hit = false;
+      const kick = () => { const k = div(e[n], 2); e[n] -= k; return k; };
+      if ((nearTop && onLong && vy[n] < 0) || (nearBottom && onLong && vy[n] > 0)) {
+        const k = kick() * (nearTop ? 1 : -1);
+        y[n] = nearTop ? 2 * R - py : 2 * (W - R) - py;
+        vy[n] = div(-vy[n] * CUSH[0], CUSH[1]); vx[n] = div(vx[n] * CUSH_ALONG[0], CUSH_ALONG[1]) + k;
+        sy[n] = vy[n]; sx[n] = div(sx[n] * CUSH_ALONG[0], CUSH_ALONG[1]) + k;
+        hit = true;
+      }
+      if ((nearLeft && onShort && vx[n] < 0) || (nearRight && onShort && vx[n] > 0)) {
+        const k = kick() * (nearLeft ? -1 : 1);
+        x[n] = nearLeft ? 2 * R - px : 2 * (L - R) - px;
+        vx[n] = div(-vx[n] * CUSH[0], CUSH[1]); vy[n] = div(vy[n] * CUSH_ALONG[0], CUSH_ALONG[1]) + k;
+        sx[n] = vx[n]; sy[n] = div(sy[n] * CUSH_ALONG[0], CUSH_ALONG[1]) + k;
+        hit = true;
+      }
+      for (const [jx, jy] of JAWS) {
+        const dx = x[n] - jx, dy = y[n] - jy;
+        if (dx >= R || dx <= -R || dy >= R || dy <= -R) continue;
+        const dd = dx * dx + dy * dy;
+        if (dd >= R * R || dd === 0) continue;
+        const dv = vx[n] * dx + vy[n] * dy;
+        if (dv >= 0) continue;
+        vx[n] -= div(dv * dx * JAW[0], dd * JAW[1]);
+        vy[n] -= div(dv * dy * JAW[0], dd * JAW[1]);
+        sx[n] = vx[n]; sy[n] = vy[n];
+        const len = isqrt(dd) || 1;
+        x[n] = jx + div(dx * R, len); y[n] = jy + div(dy * R, len);
+        hit = true;
+      }
+      if (hit) { fresh(n); if (first >= 0) railAfter = true; }
+    }
+    moving = false;
+    for (let n = 0; n < 16; n++) if (on[n] && (vx[n] !== 0 || vy[n] !== 0 || sx[n] !== 0 || sy[n] !== 0)) { moving = true; break; }
+    if (record && (step % FRAME_EVERY === 0 || !moving)) snap();
+  }
+  settle(x, y, on);
+  const b = new Array(32);
+  for (let n = 0; n < 16; n++) { b[2 * n] = on[n] ? x[n] : -1; b[2 * n + 1] = on[n] ? y[n] : -1; }
+  if (record) { snap(); frames[frames.length - 1].set(b); }
+  return { b, first, railAfter, potted, steps: step, collisions, frames };
+}
+// Balls that came to rest a hair inside each other (or against a cushion) are eased apart
+function settle(x, y, on) {
+  const DD = D * D;
+  const clamp = (n) => {
+    x[n] = x[n] < R ? R : x[n] > L - R ? L - R : x[n];
+    y[n] = y[n] < R ? R : y[n] > W - R ? W - R : y[n];
+  };
+  for (let n = 0; n < 16; n++) if (on[n]) clamp(n);
+  for (let pass = 0; pass < 12; pass++) {
+    let moved = false;
+    for (let i = 0; i < 15; i++) {
+      if (!on[i]) continue;
+      for (let j = i + 1; j < 16; j++) {
+        if (!on[j]) continue;
+        const dx = x[j] - x[i], dy = y[j] - y[i];
+        if (dx >= D || dx <= -D || dy >= D || dy <= -D) continue;
+        const dd = dx * dx + dy * dy;
+        if (dd >= DD) continue;
+        const len = isqrt(dd);
+        if (len === 0) { x[j] += x[j] + D <= L - R ? D : -D; continue; }
+        const push = div(D - len + 2, 2);
+        const ox = div(dx * push, len), oy = div(dy * push, len);
+        x[i] -= ox; y[i] -= oy; x[j] += ox; y[j] += oy;
+        clamp(i); clamp(j);
+        moved = true;
+      }
+    }
+    if (!moved) break;
+  }
+}
+
 // Put the 8 back on the foot spot, or the nearest free place along the long line through it
 function respotEight(b) {
   const free = (x0, y0) => {
@@ -367,9 +577,11 @@ export function shoot(s, shot, opts = {}) {
   if (why) throw new Error(why);
   const start = s.b.slice();
   if (s.hand) { start[0] = shot.c[0]; start[1] = shot.c[1]; }
-  const speed = speedOf(shot.p) * (s.shots === 0 ? BREAK_BOOST : 1);
+  const v2 = s.v === 2;
+  const speed = (v2 ? speedOf2(shot.p) : speedOf(shot.p)) * (s.shots === 0 ? BREAK_BOOST : 1);
   const len = isqrt(shot.x * shot.x + shot.y * shot.y) || 1;
-  const sim = simulate(start, div(shot.x * speed, len), div(shot.y * speed, len), opts);
+  const vx = div(shot.x * speed, len), vy = div(shot.y * speed, len);
+  const sim = v2 ? simulate2(start, vx, vy, shot.s || null, opts) : simulate(start, vx, vy, opts); // version 1 has no spin
 
   const me = s.next, opp = 3 - me;
   const breakShot = s.shots === 0;
@@ -403,7 +615,7 @@ export function shoot(s, shot, opts = {}) {
   if (scratch) { b[0] = -1; b[1] = -1; }
 
   const after = seal({
-    v: 1, b, g, winner, why: end,
+    v: v2 ? 2 : 1, b, g, winner, why: end,
     next: winner ? s.next : keepGoing ? me : opp,
     hand: winner ? 0 : foul ? 1 : 0,
     shots: s.shots + 1,
@@ -413,10 +625,11 @@ export function shoot(s, shot, opts = {}) {
 }
 export const play = (s, shot) => shoot(s, shot).s;
 
-// The game as stored: the newest shot's result (the server's, which is final), or a fresh rack
-export function current(moves, seed) {
+// The game as stored: the newest shot's result (the server's, which is final), or a fresh rack.
+// v: the game's physics (games.rules; empty for games started before version 2)
+export function current(moves, seed, v = 1) {
   for (let i = moves.length - 1; i >= 0; i--) if (moves[i]?.r) return moves[i].r;
-  return newGame(seed);
+  return newGame(seed, v);
 }
 
 // What the server keeps for a shot: the shot, and the game after it (positions, hash and all)

@@ -30,7 +30,7 @@ export const GAME_KINDS = {
   pool: {
     name: 'Pool', rules: pool,
     parse: (m) => pool.parse(m),
-    state: (moves, g) => pool.current(moves.map((x) => x.m), g.id),
+    state: (moves, g) => pool.current(moves.map((x) => x.m), g.id, g.rules || 1),
     next: (s) => s.next,
     illegal: (s, shot) => (shot ? pool.illegal(s, shot) : 'That shot isn’t allowed.'),
     play: (s, shot) => pool.play(s, shot),
@@ -71,6 +71,7 @@ export function createGames({ db, now = Date.now, chat, nameOf, isActive, sendTo
       id: g.id, kind: g.kind, chat: g.chat, players: [g.p1, g.p2], first: g.first, status: g.status, result: g.result || null,
       winner: g.winner || null, rematchOf: g.rematch_of || null, rematchId: g.rematch_id || null, messageId: g.message_id || null,
       createdAt: g.created_at, updatedAt: g.updated_at, endedAt: g.ended_at || null, moves: wire(g),
+      ...(g.kind === 'pool' ? { rules: g.rules || 1 } : {}),
     };
   }
   // Players and everyone who can see the chat get every change
@@ -94,8 +95,10 @@ export function createGames({ db, now = Date.now, chat, nameOf, isActive, sendTo
 
   function insert(user, { kind, chatId, opponent, first, rematchOf = null, clientId = null }) {
     const ts = now();
-    const id = Number(db.prepare(`INSERT INTO games(kind, chat, p1, p2, first, status, rematch_of, client_id, created_at, updated_at)
-      VALUES(?, ?, ?, ?, ?, 'invited', ?, ?, ?, ?)`).run(kind, chatId, user.id, opponent, first, rematchOf, clientId, ts, ts).lastInsertRowid);
+    // A new pool game uses the newest physics; games already going keep theirs to the end
+    const rules = kind === 'pool' ? pool.VERSION : null;
+    const id = Number(db.prepare(`INSERT INTO games(kind, chat, p1, p2, first, status, rematch_of, client_id, rules, created_at, updated_at)
+      VALUES(?, ?, ?, ?, ?, 'invited', ?, ?, ?, ?, ?)`).run(kind, chatId, user.id, opponent, first, rematchOf, clientId, rules, ts, ts).lastInsertRowid);
     const name = GAME_KINDS[kind].name;
     const card = chat.postCard(user, chatId, id, rematchOf ? `${user.name} wants a ${name} rematch with ${nameOf(opponent)}` : `${user.name} challenged ${nameOf(opponent)} to ${name}`);
     db.prepare('UPDATE games SET message_id = ? WHERE id = ?').run(card.id, id);
