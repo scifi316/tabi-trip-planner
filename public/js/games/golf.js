@@ -1,11 +1,16 @@
-// Mini golf (2.1): two players, six short holes. Players take turns putting on the same hole (the
-// balls don't hit each other); a ball still out after 6 strokes is picked up and scores 6. When both
-// are done the next hole starts, and whoever took fewer strokes goes first on it. Fewest strokes
-// after six holes wins; the same number is a draw.
+// Mini golf (2.1): short holes, putted in turns. Players take turns putting on the same hole (the balls
+// don't hit each other); a ball still out after 6 strokes is picked up and scores 6. When everyone is
+// done the next hole starts, and whoever took fewer strokes goes first on it. Fewest strokes after the
+// last hole wins; the same number is a draw.
+//
+// 2.1.0: twenty-four holes, and each game plays 3 or 4 of them picked at random (its course). The first six
+// holes are the 2.0 course: a game started before 2.1.0 has no course of its own and plays those six.
+// The new holes have hills, dips and a tilted green. On your own, a round is 3 or 4 random holes too,
+// scored against par.
 //
 // Like pool, everything is whole numbers, so every phone and the server roll a putt to exactly the
 // same spot. Walls are straight and square to the course (so a bounce just turns a direction round),
-// and the sand slows the ball down.
+// the sand slows the ball down, and slopes pull it downhill.
 import { isqrt, hashInts } from './pool.js';
 
 export const S = 1024;                 // one course unit
@@ -17,26 +22,93 @@ export const FRAME_EVERY = 2;          // a frame for playing back every 2 steps
 export const MAX_STEPS = HZ * 20;      // a putt can't roll longer than 20 seconds
 export const MAX_POWER = 100;
 export const DIR_MAX = 65536;          // a putt's direction is a whole-number vector, each part within ±65536
-export const MAX_STROKES = 6;
+export const MAX_STROKES = 6;          // picked up after this many strokes, on holes up to par 3
 const SPEED_MIN = 40, SPEED_MAX = 720; // units a step, for power 1 and 100
 const ROLL = 2, SAND = 15;             // speed lost each step: on the green, in sand (so full power rolls about 125 units)
 const BOUNCE = 13;                     // speed kept off a wall, in 16ths
 const SINK2 = 240 * 240;               // slower than this over the cup and it drops in (it would have stopped within about 14 units)
+const FINE = 256;                      // slopes pull in 256ths of a unit a step, a step: gentle ones add up over a few steps
 
 const div = (a, b) => Math.trunc(a / b);
 const u = (a) => a.map((v) => v * S);
 
-// The course: rectangles [x0, y0, x1, y1] in course units. Walls are anything solid (blocks, and the
+// The holes: rectangles [x0, y0, x1, y1] in course units. Walls are anything solid (blocks, and the
 // out-of-bounds parts of a shaped hole); sand slows the ball.
+// Slopes (2.1.0):
+//   hills [x, y, r, k]: a round bump (k above 0) or dip (k below 0) of radius r. Its steepest part, a
+//     little over half way out, pulls the ball k 256ths of a unit a step, a step: off a bump, into a dip.
+//     Its height is k(1 - d²/r²)² at distance d from the middle, so the pull needs no square roots.
+//   tilts [x0, y0, x1, y1, ax, ay]: a part of the green tilted one way, pulling the ball (ax, ay).
+// The grass holds a stopped ball against a pull up to 512 (ROLL); anything steeper and it rolls on.
 export const HOLES = [
+  // The 2.0 course
   { name: 'Straight', par: 2, tee: [30, 88], cup: [30, 14], walls: [], sand: [] },
   { name: 'Dogleg', par: 3, tee: [12, 88], cup: [48, 14], walls: [[0, 0, 36, 72]], sand: [] },
   { name: 'The block', par: 2, tee: [30, 90], cup: [30, 12], walls: [[20, 42, 40, 56]], sand: [] },
   { name: 'Zigzag', par: 3, tee: [50, 90], cup: [10, 10], walls: [[0, 62, 40, 66], [20, 32, 60, 36]], sand: [] },
   { name: 'Bunker', par: 3, tee: [30, 90], cup: [30, 16], walls: [[16, 22, 22, 28], [38, 22, 44, 28]], sand: [[10, 40, 50, 56]] },
   { name: 'The shelf', par: 3, tee: [10, 90], cup: [48, 12], walls: [[0, 0, 26, 60], [40, 26, 60, 32]], sand: [] },
-].map((h) => ({ ...h, tee: u(h.tee), cup: u(h.cup), walls: h.walls.map(u), sand: h.sand.map(u) }));
-export const PAR = HOLES.reduce((a, h) => a + h.par, 0);
+  // 2.1.0: hills, dips and a tilt
+  { name: 'The hump', par: 2, tee: [24, 90], cup: [38, 12], walls: [], sand: [], hills: [[30, 50, 17, 1500]] },
+  { name: 'The bowl', par: 3, tee: [14, 90], cup: [36, 20], walls: [[0, 52, 27, 57], [33, 52, 60, 57]], sand: [[18, 26, 25, 40], [47, 12, 54, 28]], hills: [[36, 20, 11, -900]] },
+  { name: 'Twin peaks', par: 2, tee: [48, 90], cup: [12, 14], walls: [[18, 8, 22, 22]], sand: [[24, 30, 36, 38]], hills: [[14, 50, 14, 2100], [46, 50, 14, 2100]] },
+  { name: 'Side slope', par: 3, tee: [12, 90], cup: [46, 14], walls: [[26, 46, 60, 50]], sand: [], tilts: [[0, 24, 60, 76, -400, 0]] },
+  { name: 'The volcano', par: 3, tee: [30, 90], cup: [30, 26], walls: [], sand: [[4, 56, 20, 66], [40, 56, 56, 66]], hills: [[30, 26, 12, 2100]] },
+  { name: 'Moguls', par: 2, tee: [8, 94], cup: [42, 10], walls: [], sand: [], hills: [[17, 30, 10, 1800], [43, 30, 10, 1800], [30, 49, 10, 1800], [17, 68, 10, 1800], [43, 68, 10, 1800], [30, 14, 7, 1500], [30, 84, 6, 1500], [42, 21, 5, -1100]] },
+  // 2.1.0, eight more (TA-62)
+  { name: 'The gully', par: 2, tee: [8, 92], cup: [30, 12], walls: [], sand: [], tilts: [[0, 20, 30, 80, 350, 0], [30, 20, 60, 80, -350, 0]] },
+  { name: 'Island', par: 3, tee: [30, 90], cup: [30, 22], walls: [], sand: [[14, 8, 46, 12], [14, 12, 18, 36], [42, 12, 46, 36], [14, 32, 27, 36], [33, 32, 46, 36]], hills: [[30, 22, 9, 1300]] },
+  { name: 'Switchback', par: 3, tee: [8, 92], cup: [52, 14], walls: [[0, 66, 40, 70], [20, 40, 60, 44]], sand: [], tilts: [[0, 44, 60, 66, -300, 0]] },
+  { name: 'The crater', par: 3, tee: [30, 90], cup: [30, 26], walls: [[14, 38, 46, 42], [14, 16, 18, 38], [42, 16, 46, 38]], sand: [], hills: [[30, 26, 11, -1000]] },
+  { name: 'S-bend', par: 3, tee: [50, 92], cup: [12, 12], walls: [[24, 48, 60, 52]], sand: [], tilts: [[0, 20, 60, 48, 470, 0], [0, 52, 60, 80, -470, 0]] },
+  { name: 'Pinball', par: 3, tee: [30, 92], cup: [30, 10], walls: [[12, 28, 16, 32], [28, 22, 32, 26], [44, 28, 48, 32], [20, 44, 24, 48], [36, 44, 40, 48], [12, 60, 16, 64], [28, 54, 32, 58], [44, 60, 48, 64]], sand: [] },
+  { name: 'Downhill', par: 2, tee: [30, 90], cup: [44, 16], walls: [[20, 46, 40, 50]], sand: [[32, 4, 56, 9]], tilts: [[0, 24, 60, 84, 0, -380]] },
+  { name: 'The saddle', par: 2, tee: [12, 92], cup: [48, 12], walls: [], sand: [], hills: [[14, 48, 12, 1300], [46, 48, 12, 1300], [30, 30, 9, -900], [30, 66, 9, -900]] },
+  // 2.1.0, four more (TA-65)
+  { name: 'Uphill', par: 2, tee: [30, 90], cup: [42, 14], walls: [[36, 50, 60, 54]], sand: [], tilts: [[0, 22, 60, 82, 0, 380]] },
+  { name: 'Corner pocket', par: 2, tee: [8, 92], cup: [54, 8], walls: [[0, 24, 46, 28]], sand: [[50, 36, 60, 46]], hills: [[44, 11, 7, -1000]] },
+  { name: 'Ring road', par: 3, tee: [30, 92], cup: [30, 20], walls: [[18, 30, 42, 44]], sand: [[2, 30, 16, 44]], tilts: [[44, 26, 60, 48, 0, 300]] },
+  { name: 'Hill and dale', par: 2, tee: [14, 92], cup: [46, 10], walls: [], sand: [], hills: [[22, 72, 9, 1300], [30, 52, 9, -1100], [38, 32, 9, 1300]] },
+  // 2.1.0: long holes, par 5 and 6, and crazy ones, par 7 and 8 (TA-66)
+  { name: 'Serpentine', par: 6, tee: [8, 92], cup: [50, 8], walls: [[0, 76, 46, 80], [14, 56, 60, 60], [0, 36, 46, 40], [14, 16, 60, 20]], sand: [] },
+  { name: 'Mountain pass', par: 5, tee: [30, 95], cup: [10, 8], walls: [[0, 70, 26, 73], [34, 70, 60, 73], [0, 44, 46, 47], [54, 44, 60, 47], [20, 20, 60, 23]], sand: [], hills: [[30, 80, 6, 1500], [50, 54, 6, 1500], [12, 32, 9, 1400]], tilts: [[0, 0, 60, 20, 300, 0]] },
+  { name: 'Long dogleg', par: 5, tee: [8, 92], cup: [6, 52], walls: [[12, 14, 38, 68], [0, 68, 38, 71], [38, 48, 50, 51], [48, 28, 60, 31]], sand: [[44, 84, 60, 100], [0, 0, 8, 6]], tilts: [[38, 8, 60, 68, 0, 380], [0, 14, 12, 40, 0, -300]] },
+  { name: 'Archipelago', par: 4, tee: [30, 96], cup: [30, 5], walls: [], sand: [[0, 78, 8, 88], [14, 78, 60, 88], [0, 60, 46, 70], [52, 60, 60, 70], [0, 42, 24, 52], [30, 42, 60, 52], [0, 24, 6, 34], [12, 24, 60, 34], [0, 10, 40, 18], [46, 10, 60, 18]] },
+  { name: 'The spiral', par: 7, tee: [6, 94], cup: [22, 26], walls: [[12, 12, 15, 100], [15, 12, 45, 15], [45, 12, 48, 88], [27, 85, 48, 88], [15, 44, 36, 47]], sand: [] },
+  { name: 'The gauntlet', par: 8, tee: [6, 93], cup: [10, 5], walls: [[0, 82, 46, 85], [14, 64, 60, 67], [0, 46, 46, 49], [14, 28, 60, 31], [0, 10, 46, 13]], sand: [[24, 31, 36, 46]], hills: [[32, 92, 6, -1100], [30, 56, 7, 1600], [40, 20, 6, -1100]], tilts: [[14, 67, 60, 82, 250, 0]] },
+  { name: 'Hairpins', par: 6, tee: [6, 92], cup: [8, 10], walls: [[0, 74, 46, 77], [14, 50, 60, 53], [0, 26, 46, 29]], sand: [], tilts: [[0, 77, 60, 100, -300, 0], [14, 53, 60, 74, 330, 0], [0, 29, 46, 50, -330, 0], [0, 0, 60, 26, 300, 0]] },
+].map((h) => ({
+  ...h, tee: u(h.tee), cup: u(h.cup), walls: h.walls.map(u), sand: h.sand.map(u),
+  // Each hill in units, with what its pull is worked out from: its radius squared, and 2.598k (the
+  // steepest pull of (1 - d²/r²)(d/r) is 0.385 of its scale)
+  hills: (h.hills || []).map(([x, y, r, k]) => ({ x: x * S, y: y * S, r: r * S, r2: r * S * r * S, a: div(k * 2598, 1000), k })),
+  tilts: (h.tilts || []).map(([x0, y0, x1, y1, ax, ay]) => ({ x0: x0 * S, y0: y0 * S, x1: x1 * S, y1: y1 * S, ax, ay })),
+}));
+export const CLASSIC = [0, 1, 2, 3, 4, 5];   // the 2.0 course: games with no course of their own
+// A ball still out after this many strokes on a hole is picked up (2.1.0): 6, or par + 3 on the long
+// holes, so a par 8 can be played. Every hole up to par 3, the 2.0 course included, stays at 6.
+export const limitOf = (hole) => Math.max(MAX_STROKES, hole.par + 3);
+export const CRAZY = 7;                     // a hole of this par or more is one of the crazy ones: at most one a game
+export const parOf = (course) => course.reduce((a, i) => a + HOLES[i].par, 0);
+export const PAR = parOf(CLASSIC);
+export const sloped = (hole) => hole.hills.length > 0 || hole.tilts.length > 0;
+
+// A course for a new game: 3 or 4 different holes in a random order, with at most one crazy hole (so a
+// game doesn't turn into an hour). `random` gives numbers from 0 to 1.
+export function pickCourse(random = Math.random) {
+  let left = HOLES.map((_, i) => i);
+  const out = [], n = random() < 0.5 ? 3 : 4;
+  while (out.length < n) {
+    const h = left.splice(Math.min(left.length - 1, Math.floor(random() * left.length)), 1)[0];
+    out.push(h);
+    if (HOLES[h].par >= CRAZY) left = left.filter((i) => HOLES[i].par < CRAZY);
+  }
+  return out;
+}
+// A course from a phone or the database: 3 to 6 different holes that exist
+export function validCourse(c) {
+  return Array.isArray(c) && c.length >= 3 && c.length <= 6 && c.every((i) => Number.isInteger(i) && i >= 0 && i < HOLES.length) && new Set(c).size === c.length;
+}
 
 // ---------- rolling a putt ----------
 export function blocked(hole, x, y) {
@@ -51,12 +123,41 @@ export function velocity(shot) {
   return [div(shot.x * sp, len), div(shot.y * sp, len)];
 }
 
+// How the slopes pull a ball at (x, y), in 256ths of a unit a step, a step. A wall the ball is resting
+// against takes the part of the pull into it, so a ball rolled against a wall stays there.
+export function pull(hole, x, y) {
+  let gx = 0, gy = 0;
+  for (const h of hole.hills) {
+    const dx = x - h.x, dy = y - h.y, q = h.r2 - (dx * dx + dy * dy);
+    if (q <= 0) continue;
+    const qn = div(q * 4096, h.r2); // how far in, 0 at the edge to 4096 in the middle
+    gx += div(h.a * qn * dx, 4096 * h.r);
+    gy += div(h.a * qn * dy, 4096 * h.r);
+  }
+  for (const t of hole.tilts) if (x >= t.x0 && x <= t.x1 && y >= t.y0 && y <= t.y1) { gx += t.ax; gy += t.ay; }
+  if (gx && blocked(hole, x + Math.sign(gx) * 64, y)) gx = 0;
+  if (gy && blocked(hole, x, y + Math.sign(gy) * 64)) gy = 0;
+  return [gx, gy];
+}
+// How high the green is at (x, y), for drawing: hills and dips only (a tilt is drawn by its direction)
+export function height(hole, x, y) {
+  let z = 0;
+  for (const h of hole.hills) {
+    const d2 = (x - h.x) ** 2 + (y - h.y) ** 2;
+    if (d2 < h.r2) z += h.k * (1 - d2 / h.r2) ** 2;
+  }
+  return z;
+}
+
 // Roll from `start` with velocity (vx, vy). Each step moves in pieces no longer than half the ball, one
-// direction at a time, so a wall turns round just the part of the movement that hit it.
+// direction at a time, so a wall turns round just the part of the movement that hit it. On a flat hole
+// this is exactly the 2.0 rolling: slopes only add to it.
 export function roll(hole, start, vx, vy, { record = false } = {}) {
   let x = start[0], y = start[1], sunk = false, steps = 0, bounces = 0;
+  let fx = 0, fy = 0; // the slopes' pull not yet added to the speed
   const frames = record ? [x, y] : null;
   const [cx, cy] = hole.cup;
+  const slopes = sloped(hole);
   for (; steps < MAX_STEPS; steps++) {
     const big = Math.max(Math.abs(vx), Math.abs(vy)), half = R >> 1;
     const n = Math.max(1, div(big + half - 1, half));
@@ -69,23 +170,42 @@ export function roll(hole, start, vx, vy, { record = false } = {}) {
     }
     if (sunk) break;
     // Rolling resistance: the same speed lost every step, whichever way it's going
-    const sp = isqrt(vx * vx + vy * vy), left = sp - (inSand(hole, x, y) ? SAND : ROLL);
+    const grip = inSand(hole, x, y) ? SAND : ROLL;
+    const sp = isqrt(vx * vx + vy * vy), left = sp - grip;
     if (record && steps % FRAME_EVERY === FRAME_EVERY - 1) frames.push(x, y);
-    if (left <= 0) { steps++; break; }
-    vx = div(vx * left, sp); vy = div(vy * left, sp);
+    const [gx, gy] = slopes ? pull(hole, x, y) : [0, 0];
+    if (left <= 0) {
+      // Stopped, unless it's on a slope steeper than the grass can hold
+      if (gx * gx + gy * gy <= grip * grip * FINE * FINE) { steps++; break; }
+      vx = 0; vy = 0;
+    } else { vx = div(vx * left, sp); vy = div(vy * left, sp); }
+    if (slopes) {
+      fx += gx; fy += gy;
+      const ix = div(fx, FINE), iy = div(fy, FINE);
+      vx += ix; vy += iy; fx -= ix * FINE; fy -= iy * FINE;
+    }
   }
   if (record) frames.push(x, y);
   return { at: [x, y], sunk, steps, bounces, frames };
 }
 
 // ---------- the game ----------
-export function newGame() {
-  const tee = HOLES[0].tee;
-  return { hole: 0, at: [tee.slice(), tee.slice()], strokes: [[], []], done: [false, false], lead: 1, next: 1, winner: 0, draw: false, last: null, n: 0 };
+// `course`: which holes, in order. `players`: 2, or 1 on your own.
+export function newGame(course = CLASSIC, players = 2) {
+  const tee = HOLES[course[0]].tee;
+  const each = (f) => Array.from({ length: players }, f);
+  return { course: course.slice(), hole: 0, at: each(() => tee.slice()), strokes: each(() => []), done: each(() => false), lead: 1, next: 1, winner: 0, draw: false, end: false, last: null, n: 0 };
 }
-export const over = (s) => s.winner !== 0 || s.draw;
+export const holeOf = (s, i = s.hole) => HOLES[s.course[i]];
+export const over = (s) => s.end || s.winner !== 0 || s.draw;
 export const total = (s, p) => s.strokes[p - 1].reduce((a, b) => a + (b || 0), 0);
 export const onHole = (s, p) => s.strokes[p - 1][s.hole] || 0;
+// Strokes against par on the holes finished so far (on your own: the round's score, lower is better)
+export function toPar(s, p = 1) {
+  let d = 0;
+  s.strokes[p - 1].forEach((k, i) => { if (k && (i < s.hole || s.done[p - 1] || over(s))) d += k - holeOf(s, i).par; });
+  return d;
+}
 
 export function parse(m) {
   if (!m || typeof m !== 'object') return null;
@@ -98,35 +218,55 @@ export const legal = (s, shot) => !illegal(s, shot);
 
 // A putt by whoever's turn it is: where it ends up, and what happens next
 export function putt(s, shot, { record = false } = {}) {
-  const p = s.next, hole = HOLES[s.hole];
+  const p = s.next, hole = holeOf(s), two = s.at.length === 2;
   const [vx, vy] = velocity(shot);
   const r = roll(hole, s.at[p - 1], vx, vy, { record });
   const t = { ...s, at: s.at.map((a) => a.slice()), strokes: s.strokes.map((x) => x.slice()), done: s.done.slice(), n: s.n + 1 };
   const k = (t.strokes[p - 1][t.hole] || 0) + 1;
   t.strokes[p - 1][t.hole] = k;
   t.at[p - 1] = r.at;
-  const picked = !r.sunk && k >= MAX_STROKES;
+  const picked = !r.sunk && k >= limitOf(hole);
   if (r.sunk || picked) t.done[p - 1] = true;
   t.last = { p, hole: s.hole, sunk: r.sunk, picked, strokes: k };
-  if (t.done[0] && t.done[1]) {
-    if (t.hole === HOLES.length - 1) { // the last hole: fewest strokes wins
-      const a = total(t, 1), b = total(t, 2);
-      if (a === b) t.draw = true; else t.winner = a < b ? 1 : 2;
+  if (t.done.every(Boolean)) {
+    if (t.hole === t.course.length - 1) { // the last hole: fewest strokes wins
+      t.end = true;
+      if (two) {
+        const a = total(t, 1), b = total(t, 2);
+        if (a === b) t.draw = true; else t.winner = a < b ? 1 : 2;
+      }
     } else { // next hole: fewer strokes on this one goes first (the same: whoever went first)
-      const a = t.strokes[0][t.hole], b = t.strokes[1][t.hole];
-      t.lead = a < b ? 1 : b < a ? 2 : t.lead;
+      if (two) {
+        const a = t.strokes[0][t.hole], b = t.strokes[1][t.hole];
+        t.lead = a < b ? 1 : b < a ? 2 : t.lead;
+      }
       t.hole++;
-      const tee = HOLES[t.hole].tee;
-      t.at = [tee.slice(), tee.slice()];
-      t.done = [false, false];
+      const tee = holeOf(t).tee;
+      t.at = t.at.map(() => tee.slice());
+      t.done = t.done.map(() => false);
       t.next = t.lead;
     }
-  } else {
+  } else if (two) {
     t.next = t.done[2 - p] ? p : 3 - p; // the other player, unless they're done on this hole
   }
   return { s: t, r };
 }
 export const play = (s, shot) => putt(s, shot).s;
-export const current = (moves) => moves.reduce((s, m) => { const shot = parse(m); return shot && !over(s) ? play(s, shot) : s; }, newGame());
+export const current = (moves, course = CLASSIC, players = 2) => moves.reduce((s, m) => { const shot = parse(m); return shot && !over(s) ? play(s, shot) : s; }, newGame(course, players));
 export const stored = (shot) => ({ x: shot.x, y: shot.y, p: shot.p });
 export const hash = (s) => hashInts([s.hole, s.next, ...s.at.flat(), ...s.strokes.flat().map((v) => v || 0)]);
+
+// A round on your own, checked: every putt allowed, and the round finished with the last one.
+// Returns { strokes, par, score } (score: strokes against par), or null.
+export function checkRound(course, moves) {
+  if (!validCourse(course) || course.length > 4 || !Array.isArray(moves) || !moves.length || moves.length > course.reduce((a, i) => a + limitOf(HOLES[i]), 0)) return null;
+  let s = newGame(course, 1);
+  for (const m of moves) {
+    const shot = parse(m);
+    if (!shot || over(s)) return null;
+    s = play(s, shot);
+  }
+  if (!over(s)) return null;
+  const strokes = total(s, 1), par = parOf(course);
+  return { strokes, par, score: strokes - par };
+}
