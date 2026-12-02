@@ -318,6 +318,38 @@ export function openDb(dataDir) {
       updated_at INTEGER NOT NULL,
       PRIMARY KEY (meetup_id, user_id)
     );
+    -- Games (1.9): played inside a chat, which decides who can watch. kind 'c4' is Connect 4.
+    -- status: invited -> active -> over, or invited -> declined | cancelled.
+    CREATE TABLE IF NOT EXISTS games (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      kind TEXT NOT NULL,
+      chat TEXT NOT NULL,
+      p1 INTEGER NOT NULL,              -- who challenged
+      p2 INTEGER NOT NULL,              -- who was challenged
+      first INTEGER NOT NULL,           -- who moves first
+      status TEXT NOT NULL,
+      result TEXT,                      -- when over: win | draw | resign
+      winner INTEGER,
+      rematch_of INTEGER,
+      rematch_id INTEGER,
+      message_id INTEGER,               -- its card in the chat
+      client_id TEXT,                   -- from the challenger's phone, so a resent challenge makes one game
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      ended_at INTEGER
+    );
+    CREATE INDEX IF NOT EXISTS games_chat ON games(chat, status);
+    -- Every move, in order. A move id from the phone (client_id) makes a resent move land once.
+    CREATE TABLE IF NOT EXISTS game_moves (
+      game_id INTEGER NOT NULL,
+      seq INTEGER NOT NULL,
+      user_id INTEGER NOT NULL,
+      move TEXT NOT NULL,
+      client_id TEXT,
+      created_at INTEGER NOT NULL,
+      PRIMARY KEY (game_id, seq)
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS game_moves_client ON game_moves(game_id, user_id, client_id) WHERE client_id IS NOT NULL;
     CREATE TABLE IF NOT EXISTS chat_reactions (
       message_id INTEGER NOT NULL,
       user_id INTEGER NOT NULL,
@@ -393,6 +425,8 @@ export function openDb(dataDir) {
   add('stays', 'checkout_by', 'TEXT');   // HH:MM; empty means the usual 10:00 (the leave-by card reads it)
   add('stays', 'access_notes', 'TEXT');  // door and Wi-Fi
   add('chat_messages', 'meetup_id', 'TEXT'); // a meet-up's card in the chat (TA-38)
+  add('chat_messages', 'game_id', 'INTEGER'); // a game's card in the chat (kind 'game')
+  add('games', 'rules', 'INTEGER'); // pool's physics: 2 (spin) for games started from 1.8.22; empty is 1
   restoreFormerMembers(db);
   fixColors(db);
   return db;

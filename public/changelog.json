@@ -2,6 +2,24 @@
   "about": "What's new in Tabi, newest first. Every release that changes package.json's version adds an entry here in the same pull request (test/changelog.test.mjs checks). Write changes for the people using the app, one short sentence each.",
   "releases": [
     {
+      "version": "1.8.22",
+      "date": "2026-12-02",
+      "tag": "Pre 1.9",
+      "tickets": [
+        "TA-29",
+        "TA-31",
+        "TA-32"
+      ],
+      "changes": [
+        "Pool plays like GamePigeon: slide anywhere on the table to swing the cue, then pull the cue stick down and let go to shoot.",
+        "Spin: tap the cue ball under the table and move the red dot. High follows through, low draws back, and the sides bend the bounce off a cushion.",
+        "A fine-aim wheel under the table turns the cue very slowly, for the shots that need it.",
+        "A new table: wooden rails, cloth, deep pockets, and balls that roll with their numbers turning.",
+        "Slow balls now run dead straight; before, they could drift off the aim line on gentle shots.",
+        "Games already going finish the way they started; new games get spin."
+      ]
+    },
+    {
       "version": "1.8.21",
       "date": "2026-12-01",
       "tag": "Pre 1.9",
@@ -59,6 +77,27 @@
       ]
     },
     {
+      "version": "1.8.17",
+      "date": "2026-11-30",
+      "tag": "Pre 1.9",
+      "tickets": [
+        "TA-29",
+        "TA-30",
+        "TA-31",
+        "TA-32",
+        "TA-33",
+        "TA-34"
+      ],
+      "changes": [
+        "Play pool (8-ball) with anyone on the trip: pick Pool from the games button in Chat, or on a friend's card.",
+        "Drag on the table to aim, fine-tune with the turn buttons, set the power, then tap Shoot. Nothing fires until you tap Shoot.",
+        "Every shot plays back on both phones and for everyone watching in the chat.",
+        "8-ball rules: solids or stripes, ball in hand after a foul, and pot the 8 last to win.",
+        "The table turns to fit your phone, upright or sideways.",
+        "Testers: Check pool on this phone, at the bottom of the games list, shows a code to compare across phones."
+      ]
+    },
+    {
       "version": "1.8.16",
       "date": "2026-12-01",
       "tickets": [
@@ -67,6 +106,24 @@
       "changes": [
         "Changing your password now signs your other phones and computers out straight away. Before, one already open stayed connected until it reconnected.",
         "Signing out ends that device's connection straight away too."
+      ]
+    },
+    {
+      "version": "1.8.15",
+      "date": "2026-11-30",
+      "tag": "Pre 1.9",
+      "tickets": [
+        "TA-23",
+        "TA-24",
+        "TA-25",
+        "TA-26"
+      ],
+      "changes": [
+        "Play Connect 4 with anyone on the trip: tap the games button in Chat, or Challenge on a friend's card.",
+        "Each game gets a card in its chat, so everyone there can watch it live. Only the two players can move.",
+        "The chat's games list shows whose turn it is, games being played, and recent results.",
+        "You get a notification when you're challenged, when it's your turn and when a game ends, but not while you're looking at it. Switch it off under Games in Notifications.",
+        "Finish a game and ask for a rematch: the other player goes first."
       ]
     },
     {

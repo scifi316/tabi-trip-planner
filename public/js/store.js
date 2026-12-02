@@ -41,6 +41,7 @@ export const state = {
   chats: [], // [{ id, name, members, readId, unread, last }]
   chatMsgs: {}, // chat id -> { list: [messages, oldest first], more }
   chatViewing: null, // the chat open on screen (set by chat.js)
+  games: new Map(), // game id -> game (open ones, and recent results), with `pending` for a move still sending
   config: {},
   conn: 'offline', // online | offline | connecting
   outbox: JSON.parse(localStorage.getItem(LS.outbox) || '[]'),
@@ -53,6 +54,7 @@ function persist() {
       me: state.me, trip: state.trip, users: [...state.users, ...(state.formerUsers || [])], places: [...state.places.values()], subgroups: state.subgroups,
       expenses: [...state.expenses.values()], locations: state.locations, activity: state.activity.slice(0, 30), config: state.config,
       notifications: state.notifications.slice(0, 60), unread: state.unread, reactions: state.reactions.slice(0, 60), customEmojis: state.customEmojis, photos: state.photos, stays: state.stays, legs: state.legs, meetups: state.meetups,
+      games: [...state.games.values()].slice(0, 40),
       chats: state.chats, chatMsgs: Object.fromEntries(Object.entries(state.chatMsgs).map(([k, b]) => [k, { list: b.list.filter((x) => x.id).slice(-40), more: true }])),
     }));
   } catch { /* quota: ignore */ }
@@ -68,6 +70,7 @@ export function loadCached() {
     Object.assign(state, { me: c.me, trip: c.trip, subgroups: c.subgroups || [], locations: onlyValid(c.locations), activity: c.activity || [], config: c.config || {},
       notifications: c.notifications || [], unread: c.unread || 0, reactions: c.reactions || [], customEmojis: c.customEmojis || [], photos: c.photos || { list: [], bytes: 0, limit: 0 }, stays: c.stays || [], legs: c.legs || [], meetups: (c.meetups || []).filter((x) => x.at > Date.now() - 3600e3),
       chats: c.chats || [], chatMsgs: c.chatMsgs || {} });
+    state.games = new Map((c.games || []).map((g) => [g.id, g]));
     state.places = new Map((c.places || []).map((p) => [p.id, p]));
     state.expenses = new Map((c.expenses || []).map((e) => [e.id, e]));
     for (const o of state.outbox) applyLocal(o.op, o.data);
@@ -161,6 +164,7 @@ function handle(m) {
       state.legs = m.legs || [];
       state.meetups = m.meetups || [];
       state.chats = m.chats || [];
+      state.games = new Map((m.games || []).map((g) => [g.id, g]));
       state.expenseReset = m.expenseReset || null;
       state.ready = m.ready || null; // admins: everyone's Ready for Japan check
       state.places = new Map(m.places.map((p) => [p.id, p]));
@@ -169,7 +173,7 @@ function handle(m) {
       setConn('online');
       flushOutbox();
       persistSoon();
-      ['state', 'places', 'users', 'locations', 'subgroups', 'expenses', 'notifs', 'photos', 'stays', 'legs', 'meetups', 'chats', 'chat'].forEach((e) => emit(e));
+      ['state', 'places', 'users', 'locations', 'subgroups', 'expenses', 'notifs', 'photos', 'stays', 'legs', 'meetups', 'chats', 'chat', 'games'].forEach((e) => emit(e));
       break;
     case 'ack': {
       const idx = state.outbox.findIndex((o) => o.id === m.id);
@@ -178,6 +182,7 @@ function handle(m) {
         if (o.op === 'chat.send' && !m.ok) chatFailed(o.data);
       }
       if (m.m?.chat && m.ok) chatIncoming(m.m);
+      if (m.g?.id) gameIncoming(m.g); // a game op's reply carries the game as stored, also when it refused the move
       const cb = pendingAcks.get(m.id);
       if (cb) { pendingAcks.delete(m.id); cb(m); }
       if (!m.ok && m.error) emit('error', m.error);
@@ -220,6 +225,7 @@ function handle(m) {
     case 'chats': state.chats = m.chats || []; emit('chats'); persistSoon(); break;
     case 'chat': chatIncoming(m.m); break;
     case 'chat.update': chatUpdated(m.m); break;
+    case 'game': gameIncoming(m.g); break;
     case 'stays': state.stays = m.stays || []; emit('stays'); persistSoon(); break;
     case 'legs': state.legs = m.legs || []; emit('legs'); persistSoon(); break;
     case 'meetups': state.meetups = m.list || []; emit('meetups'); persistSoon(); break;
@@ -248,7 +254,7 @@ function flushOutbox() {
 
 // Ops that change shared data go through the outbox so they survive being offline.
 const QUEUED = new Set(['place.add', 'place.bulk', 'place.update', 'place.delete', 'place.vote', 'place.reorder',
-  'expense.save', 'expense.delete', 'group.save', 'group.member', 'group.delete', 'chat.send']);
+  'expense.save', 'expense.delete', 'group.save', 'group.member', 'group.delete', 'chat.send', 'game.move']);
 
 export function op(name, data = {}) {
   const id = Math.random().toString(36).slice(2) + Date.now().toString(36);
@@ -276,6 +282,16 @@ export function send(name, data) {
 // A plain message to the server (not an op), e.g. which chat is on screen.
 export function wsSend(obj) {
   if (ws?.readyState === 1) ws.send(JSON.stringify(obj));
+}
+
+// ---------- games ----------
+// The server's game replaces ours. A move of mine still in the outbox stays on the board as "sending",
+// as long as it's still the next move; if the game moved on, the server will refuse it and say why.
+function gameIncoming(g) {
+  const queued = state.outbox.find((o) => o.op === 'game.move' && o.data.id === g.id && o.data.seq === g.moves.length);
+  state.games.set(g.id, queued && g.status === 'active' ? { ...g, pending: { m: queued.data.move, by: state.me?.id, clientId: queued.data.clientId } } : g);
+  emit('games', { id: g.id });
+  persistSoon();
 }
 
 // ---------- chat messages ----------
@@ -401,6 +417,14 @@ function applyLocal(name, d) {
       box.list.push({ id: 0, clientId: d.clientId, chat: d.chat, by: meId, kind: d.gif ? 'gif' : 'text', text: d.gif ? d.gif.title || '' : String(d.text || '').trim(),
         replyTo: d.replyTo || null, at: now, mentions: [], reactions: {}, media: d.gif ? { url: d.gif.url, mp4: d.gif.mp4, w: d.gif.w, h: d.gif.h } : null, pending: true });
       emit('chat', { local: true });
+      persistSoon();
+      return;
+    }
+    case 'game.move': { // my move shows straight away, marked as sending
+      const g = state.games.get(d.id);
+      if (!g || g.status !== 'active' || g.moves.length !== d.seq) return;
+      state.games.set(g.id, { ...g, pending: { m: d.move, by: meId, clientId: d.clientId } });
+      emit('games', { id: g.id, local: true });
       persistSoon();
       return;
     }

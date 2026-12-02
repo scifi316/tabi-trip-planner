@@ -5,7 +5,7 @@
 export const CHAT_RATE = 30;            // messages a minute per person
 export const CHAT_TEXT_MAX = 2000;
 
-const preview = (m) => (m.kind === 'photo' ? `📷 ${m.text || 'Photo'}` : m.kind === 'gif' ? 'GIF' : String(m.text || '')).replace(/\s+/g, ' ').slice(0, 120);
+const preview = (m) => (m.kind === 'photo' ? `📷 ${m.text || 'Photo'}` : m.kind === 'gif' ? 'GIF' : m.kind === 'game' ? `🎮 ${m.text || 'Game'}` : String(m.text || '')).replace(/\s+/g, ' ').slice(0, 120);
 // KLIPY's media hosts (GIFs are shown straight from KLIPY, as its terms require)
 export const isKlipyMedia = (u) => { try { const x = new URL(u); return x.protocol === 'https:' && /^static\d*\.klipy\.com$/.test(x.hostname); } catch { return false; } };
 
@@ -40,6 +40,7 @@ export function createChat({ db, now = Date.now, nameOf, activeUsers, membersOf,
         : r.kind === 'gif' ? { url: r.gif_url, mp4: r.gif_mp4 || null, w: r.width, h: r.height, title: r.text || '' } : null,
       reactions: reacts[r.id] || {},
       ...(r.kind === 'meetup' ? { meetup: meetupCard(r.meetup_id) } : {}),
+      ...(r.kind === 'game' ? { game: r.game_id } : {}),
     };
   const outMany = (rows) => { const re = reactionsOf(rows.map((r) => r.id)); return rows.map((r) => rowOut(r, re)); };
   const getRow = (id) => db.prepare('SELECT * FROM chat_messages WHERE id = ?').get(+id);
@@ -150,6 +151,18 @@ export function createChat({ db, now = Date.now, nameOf, activeUsers, membersOf,
     if (r && !r.deleted_at) sendToUsers(members(r.chat), { t: 'chat.update', m: outMany([r])[0] });
   }
 
+  // A game's card in the chat. Games send their own notifications, so this one tells nobody, and it doesn't
+  // count towards the message rate limit. Everyone in the chat sees it arrive, like any message.
+  function postCard(user, chat, gameId, text) {
+    if (!canSee(user.id, chat)) fail('You’re not in that chat.');
+    const id = Number(db.prepare('INSERT INTO chat_messages(chat, user_id, kind, text, game_id, created_at) VALUES(?, ?, \'game\', ?, ?, ?)')
+      .run(chat, user.id, String(text || '').slice(0, 200), gameId, now()).lastInsertRowid);
+    db.prepare('INSERT INTO chat_reads(user_id, chat, last_id) VALUES(?, ?, ?) ON CONFLICT(user_id, chat) DO UPDATE SET last_id = MAX(last_id, excluded.last_id)').run(user.id, chat, id);
+    const out = outMany([getRow(id)])[0];
+    sendToUsers(members(chat), { t: 'chat', m: out });
+    return out;
+  }
+
   function history(userId, chat, { before, after, limit = 50 } = {}) {
     if (!canSee(userId, chat)) fail('You’re not in that chat.');
     const lim = Math.min(Math.max(+limit || 50, 1), 100);
@@ -202,5 +215,5 @@ export function createChat({ db, now = Date.now, nameOf, activeUsers, membersOf,
   const mediaBytes = () => db.prepare('SELECT COALESCE(SUM(bytes), 0) n FROM chat_messages WHERE deleted_at IS NULL').get().n;
   const stats = () => db.prepare('SELECT COUNT(*) n, SUM(kind = \'photo\') photos, SUM(kind = \'gif\') gifs, COUNT(DISTINCT chat) chats FROM chat_messages WHERE deleted_at IS NULL').get();
 
-  return { members, canSee, chatName, listFor, sendChatList, post, postMeetup, refresh, history, remove, react, markRead, canSeeFile, mediaBytes, stats, findMentions };
+  return { members, canSee, chatName, listFor, sendChatList, post, postMeetup, refresh, postCard, history, remove, react, markRead, canSeeFile, mediaBytes, stats, findMentions };
 }

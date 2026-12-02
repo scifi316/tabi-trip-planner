@@ -16,6 +16,7 @@ export const NOTIFY_KINDS = {
   chatMentions: { default: true },         // chat: someone @mentions you or replies to you
   chatAll: { default: false },             // chat: every message (merged per chat)
   meetups: { default: true },              // meet-up pins: a new one you're in, a change, 15 minutes before, someone running late
+  games: { default: true },                // games: a challenge, your turn, and how it ended (not while that game is on screen)
   // Always on, not shown in Settings: changes to your own account's password or recovery code.
   security: { default: true, locked: true },
   // Always on too: a trip admin's nudge to finish the Ready for Japan setup (only to that one person).
