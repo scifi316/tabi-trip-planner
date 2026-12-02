@@ -2,6 +2,17 @@
   "about": "What's new in Tabi, newest first. Every release that changes package.json's version adds an entry here in the same pull request (test/changelog.test.mjs checks). Write changes for the people using the app, one short sentence each.",
   "releases": [
     {
+      "version": "1.10.0",
+      "date": "2026-12-02",
+      "changes": [
+        "Watch pool live: while it's someone's shot, you see their cue swing, pull back and the spin they set, as it happens. So does everyone watching.",
+        "A game button by the message box: pick Connect 4 or pool and who to play, and the challenge goes straight into that conversation.",
+        "New: Temari, a game for one. Shoot thread balls from the daruma into the chain before it reaches the torii. Three or more of a colour come off.",
+        "When the colours either side of a gap match, the chain rolls back to meet them: line it up right for combos.",
+        "Your best Temari score goes on a trip leaderboard in the games list. A new trip record shows up in the trip chat."
+      ]
+    },
+    {
       "version": "1.9.0",
       "date": "2026-12-02",
       "tickets": [

@@ -153,6 +153,17 @@ export function createChat({ db, now = Date.now, nameOf, activeUsers, membersOf,
 
   // A game's card in the chat. Games send their own notifications, so this one tells nobody, and it doesn't
   // count towards the message rate limit. Everyone in the chat sees it arrive, like any message.
+  // A one-player game's new trip record (1.10): a card in the chat, no notification
+  function postSolo(user, chat, text) {
+    if (!members(chat).length) return null;
+    const id = Number(db.prepare('INSERT INTO chat_messages(chat, user_id, kind, text, created_at) VALUES(?, ?, \'solo\', ?, ?)')
+      .run(chat, user.id, String(text).slice(0, 200), now()).lastInsertRowid);
+    db.prepare('INSERT INTO chat_reads(user_id, chat, last_id) VALUES(?, ?, ?) ON CONFLICT(user_id, chat) DO UPDATE SET last_id = MAX(last_id, excluded.last_id)').run(user.id, chat, id);
+    const who = members(chat);
+    sendToUsers(who, { t: 'chat', m: outMany([getRow(id)])[0] });
+    sendChatList(who);
+    return id;
+  }
   function postCard(user, chat, gameId, text) {
     if (!canSee(user.id, chat)) fail('You’re not in that chat.');
     const id = Number(db.prepare('INSERT INTO chat_messages(chat, user_id, kind, text, game_id, created_at) VALUES(?, ?, \'game\', ?, ?, ?)')
@@ -215,5 +226,5 @@ export function createChat({ db, now = Date.now, nameOf, activeUsers, membersOf,
   const mediaBytes = () => db.prepare('SELECT COALESCE(SUM(bytes), 0) n FROM chat_messages WHERE deleted_at IS NULL').get().n;
   const stats = () => db.prepare('SELECT COUNT(*) n, SUM(kind = \'photo\') photos, SUM(kind = \'gif\') gifs, COUNT(DISTINCT chat) chats FROM chat_messages WHERE deleted_at IS NULL').get();
 
-  return { members, canSee, chatName, listFor, sendChatList, post, postMeetup, refresh, postCard, history, remove, react, markRead, canSeeFile, mediaBytes, stats, findMentions };
+  return { members, canSee, chatName, listFor, sendChatList, post, postMeetup, postSolo, refresh, postCard, history, remove, react, markRead, canSeeFile, mediaBytes, stats, findMentions };
 }

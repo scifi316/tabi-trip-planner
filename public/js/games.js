@@ -8,6 +8,7 @@ import { $, esc, icon, avatar, toast, openSheet, confirmSheet, ago } from './ui.
 import * as c4 from './games/connect4.js';
 import * as pool from './games/pool.js';
 import { createPoolView, miniTable, groupName } from './poolview.js';
+import { openTemari, boardHtml as temariBoard } from './temariview.js';
 
 const NAMES = { c4: 'Connect 4', pool: 'Pool' };
 const meId = () => state.me?.id;
@@ -140,7 +141,7 @@ export function openGame(id) {
   }
   if (sheet && !sheet.closed) sheet.close();
   sheetId = g.id; shownMoves = -1;
-  sheet = openSheet({ className: `game-sheet${g.kind === 'pool' ? ' pool' : ''}`, onClose: () => { poolView?.destroy(); poolView = null; sheet = null; sheetId = null; syncView(); } });
+  sheet = openSheet({ className: `game-sheet${g.kind === 'pool' ? ' pool' : ''}`, onClose: () => { stopAim(); poolView?.destroy(); poolView = null; sheet = null; sheetId = null; syncView(); } });
   sheet.body.addEventListener('click', onSheetClick);
   sheet.body.addEventListener('keydown', onBoardKey);
   renderSheet();
@@ -166,9 +167,11 @@ function renderPool(g) {
     sheet.body.innerHTML = `<div class="game-wrap pool"><div class="game-side"></div><div class="game-board pool-board"></div></div>`;
     poolView = createPoolView(sheet.body.querySelector('.pool-board'), {
       onShoot: (shot) => {
+        aimLast = null; clearTimeout(aimTimer); clearTimeout(aimAlive); // the shot itself shows them the rest
         const cur = state.games.get(g.id);
         if (cur) op('game.move', { id: cur.id, seq: cur.moves.length, move: shot, clientId: newId() });
       },
+      onAim: (v) => sendAim(g.id, v),
       onMismatch: reportMismatch,
       name: (no) => who(playerId(g, no)),
       mine: (no) => playerId(g, no) === meId(),
@@ -178,6 +181,39 @@ function renderPool(g) {
   sheet.body.querySelector('.game-side').innerHTML = sideHtml(g);
   poolView.update(g, { me: playerNo(g, meId()), myTurn: myTurn(g) });
 }
+
+// ---------- live aiming (1.10) ----------
+// While it's my shot, where I'm aiming goes to everyone with the game open, about 12 times a second at
+// most, and again every few seconds while I hold still (so they know I'm still there). Nothing is
+// stored: it's only for watching. Closing the game tells them I've gone.
+const AIM_MS = 80, AIM_ALIVE_MS = 4000;
+let aimLast = null, aimSentAt = 0, aimTimer = 0, aimAlive = 0, aimGame = null;
+function sendAim(id, v) {
+  aimGame = id; aimLast = v;
+  const wait = AIM_MS - (Date.now() - aimSentAt);
+  if (wait <= 0) flushAim();
+  else if (!aimTimer) aimTimer = setTimeout(flushAim, wait);
+}
+function flushAim() {
+  clearTimeout(aimTimer); aimTimer = 0;
+  if (!aimLast || aimGame == null || document.hidden) return;
+  aimSentAt = Date.now();
+  wsSend({ t: 'gameaim', id: aimGame, ...aimLast });
+  clearTimeout(aimAlive);
+  aimAlive = setTimeout(() => { if (poolView && sheetId === aimGame && !poolView.busy) flushAim(); }, AIM_ALIVE_MS);
+}
+function stopAim() {
+  clearTimeout(aimTimer); clearTimeout(aimAlive); aimTimer = aimAlive = 0;
+  if (aimLast && aimGame != null) wsSend({ t: 'gameaim', id: aimGame, gone: true });
+  aimLast = null; aimGame = null;
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) { if (aimLast && aimGame != null) wsSend({ t: 'gameaim', id: aimGame, gone: true }); } else flushAim(); });
+on('gameaim', (m) => {
+  const g = state.games.get(m.id);
+  if (!poolView || sheetId !== m.id || !g || m.by === meId() || g.status !== 'active') return;
+  if (!m.gone && toMove(g) !== m.by) return; // only the player whose shot it is
+  poolView.remote(m);
+});
 
 // A line in the developer console's App errors, like the app's own error reports (up to 10 a session)
 let logged = 0;
@@ -255,6 +291,7 @@ function syncView() {
 document.addEventListener('visibilitychange', syncView);
 on('state', () => { lastView = undefined; syncView(); });
 
+on('solo', () => { if (lobby && !lobby.closed) renderLobby(); if (picker && !picker.closed) renderPicker(); });
 on('games', (d) => {
   const shown = sheetId && state.games.get(sheetId);
   if (sheet && shown && (!d?.id || d.id === sheetId || d.id === shown.rematchId || d.id === shown.rematchOf)) renderSheet();
@@ -309,6 +346,7 @@ function renderLobby() {
       : `<h3>Challenge someone to</h3><div class="g-kinds">${Object.entries(NAMES).map(([k, n]) => `<button class="btn primary" data-pick="${k}" ${others.length ? '' : 'disabled'}>${icon('game')}${n}</button>`).join('')}</div>`}
     </section>
     ${groups.filter(([, gs]) => gs.length).map(([title, gs]) => `<section class="g-sec"><h3>${title}</h3>${gs.map(rowHtml).join('')}</section>`).join('')}
+    ${picking ? '' : soloHtml()}
     ${results.length ? `<section class="g-sec"><h3>Recent results</h3><ul class="g-results">${results.map((g) => `<li><button data-open="${g.id}"><span class="grow">${esc(resultLine(g))}</span><time>${esc(ago(g.endedAt || g.updatedAt))}</time></button></li>`).join('')}</ul></section>` : ''}
     ${!list.length && !picking ? '<p class="help g-empty">No games here yet. Challenge someone, and everyone in this chat can watch.</p>' : ''}
     ${picking ? '' : '<p class="g-check"><button class="btn ghost small" data-pool-check>Check pool on this phone</button></p>'}`;
@@ -324,11 +362,76 @@ async function onLobbyClick(e) {
   if (pick) { picking = pick.dataset.pick || 'c4'; return renderLobby(); }
   if (e.target.closest('[data-pick-cancel]')) { picking = false; return renderLobby(); }
   if (e.target.closest('[data-pool-check]')) return (await import('./poolcheck.js')).openPoolCheck();
+  if (e.target.closest('[data-temari]')) { lobby.close(); return openTemari(); }
   const vs = e.target.closest('[data-vs]');
   if (vs) { const kind = picking || 'c4'; lobby.close(); return challenge(+vs.dataset.vs, lobbyChat, kind); }
   const o = e.target.closest('[data-open]');
   if (o) openGame(+o.dataset.open);
 }
+
+// One-player games: Temari, with my best and the top of the trip leaderboard
+function soloHtml() {
+  const list = state.solo?.temari || [];
+  const mine = list.find((r) => r.userId === meId());
+  return `<section class="g-sec g-solo"><h3>On your own</h3>
+    <div class="g-solo-row"><span class="tm-icon" aria-hidden="true"></span>
+      <span class="grow"><b>Temari</b><span class="g-row-status">${mine ? `Your best: ${mine.best.toLocaleString('en-US')}${list[0]?.userId === meId() ? ', the trip record' : ''}` : 'Clear the chain of thread balls before it reaches the torii.'}</span></span>
+      <button class="btn primary small" data-temari>${icon('play')}Play</button></div>
+    ${list.length ? `<details class="g-solo-board"><summary>Trip leaderboard</summary>${temariBoard(10)}</details>` : ''}
+  </section>`;
+}
+
+// ---------- the game button by the message box (1.10) ----------
+// Like iMessage's apps: pick a game, then who to play, and the challenge goes into this conversation.
+let picker = null, pickerChat = null, pickerKind = null;
+export function openPicker(chat) {
+  if (picker && !picker.closed) picker.close();
+  pickerChat = chat; pickerKind = null;
+  picker = openSheet({ title: 'Play a game', sub: `In ${chatName(chat)}. Everyone here can watch.`, className: 'games-sheet g-picker', onClose: () => { picker = null; } });
+  picker.body.addEventListener('click', onPickerClick);
+  renderPicker();
+}
+function renderPicker() {
+  const c = state.chats.find((x) => x.id === pickerChat);
+  const others = (c?.members || []).filter((id) => id !== meId()).map(userById).filter(Boolean).sort((a, b) => a.name.localeCompare(b.name));
+  const online = new Set(state.online || []);
+  if (pickerKind) {
+    picker.body.innerHTML = `<section class="g-new"><h3>Who do you want to play ${pickerKind === 'pool' ? 'pool' : 'Connect 4'} with?</h3>
+      ${others.length ? `<div class="g-pick">${others.map((u) => `<button class="g-pick-btn" data-vs="${u.id}">${avatar(u)}<span class="grow">${esc(u.name)}</span>${online.has(u.id) ? '<span class="tag">Online</span>' : ''}</button>`).join('')}</div>` : '<p class="help">Nobody else is in this chat yet.</p>'}
+      <button class="btn" data-back>Back</button></section>`;
+    return;
+  }
+  const best = (state.solo?.temari || []).find((r) => r.userId === meId())?.best;
+  picker.body.innerHTML = `<div class="g-tiles">
+      <button class="g-tile" data-kind="c4" ${others.length ? '' : 'disabled'}><span class="g-tile-art c4" aria-hidden="true"><i></i><i></i><i></i><i></i></span><b>Connect 4</b><span>Two players</span></button>
+      <button class="g-tile" data-kind="pool" ${others.length ? '' : 'disabled'}><span class="g-tile-art pool" aria-hidden="true"><i></i></span><b>Pool</b><span>Two players</span></button>
+      <button class="g-tile" data-temari><span class="g-tile-art temari" aria-hidden="true"></span><b>Temari</b><span>${best ? `Your best ${best.toLocaleString('en-US')}` : 'On your own'}</span></button>
+    </div>
+    ${others.length ? '' : '<p class="help">Two-player games need someone else in this chat.</p>'}
+    <button class="btn ghost g-all" data-all>${icon('game')}All games in this chat${waitingOnMe(pickerChat) ? ` <span class="games-badge num">${waitingOnMe(pickerChat)}</span>` : ''}</button>`;
+}
+function onPickerClick(e) {
+  const k = e.target.closest('[data-kind]');
+  if (k && !k.disabled) { pickerKind = k.dataset.kind; return renderPicker(); }
+  if (e.target.closest('[data-back]')) { pickerKind = null; return renderPicker(); }
+  if (e.target.closest('[data-temari]')) { picker.close(); return openTemari(); }
+  if (e.target.closest('[data-all]')) { const ch = pickerChat; picker.close(); return openLobby(ch); }
+  const vs = e.target.closest('[data-vs]');
+  if (vs) { const ch = pickerChat, kind = pickerKind; picker.close(); return challenge(+vs.dataset.vs, ch, kind); }
+}
+
+// ---------- a new trip record in a one-player game: its card in the trip chat ----------
+export function soloCardHtml(m) {
+  return `<div class="game-card solo" data-solo="temari"><span class="g-card-icon tm-icon" aria-hidden="true"></span>
+    <span class="grow"><b>${esc(m.text || 'A new Temari record')}</b><span class="g-card-btns"><button class="btn small primary" data-solo-play>${icon('play')}Play Temari</button></span></span></div>`;
+}
+export function onSoloCardClick(e) {
+  if (!e.target.closest('.game-card.solo')) return false;
+  openTemari();
+  return true;
+}
+
+export const currentPoolView = () => poolView; // tests and the developer console
 
 // Games waiting on me (your turn, or a challenge to answer), for badges
 export const waitingOnMe = (chat) => gamesIn(chat).filter((g) => myTurn(g) || (g.status === 'invited' && g.players[1] === meId())).length;

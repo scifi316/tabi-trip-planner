@@ -351,3 +351,50 @@ test('the small table for cards and lists shows the balls on the table', () => {
   assert.equal((svg.match(/<circle/g) || []).length, 16 + 6, '16 balls and 6 pockets');
   assert.match(svg, /class="pool-mini"/);
 });
+
+test('1.10: watching, the other player’s aim shows and eases towards each update; it goes with their shot or when they leave', () => {
+  frames = [];
+  const t = view();
+  const g = gameAfter(6);
+  t.v.update(g, { me: 0, myTurn: false });
+  assert.equal(t.v.watching, null, 'nothing until they aim');
+  t.v.remote({ n: 6, a: 0.5, p: 0, s: [0, 0], c: null });
+  assert.ok(Math.abs(t.v.watching.a - 0.5) < 1e-9, 'the first update shows straight away');
+  t.v.remote({ n: 6, a: 1.5, p: 40, s: [10, -20], c: null });
+  frames.shift()?.(performance.now());
+  const mid = t.v.watching;
+  assert.ok(mid.a > 0.5 && mid.a < 1.5 && mid.p > 0 && mid.p < 40, `it eases towards the new aim (${mid.a.toFixed(2)}, ${mid.p.toFixed(1)})`);
+  for (let i = 0; i < 60 && frames.length; i++) frames.shift()(performance.now());
+  assert.ok(Math.abs(t.v.watching.a - 1.5) < 1e-3 && t.v.watching.p === 40, 'and gets there');
+  assert.deepEqual(t.v.watching.s, [10, -20]);
+  t.v.remote({ n: 5, a: 0, p: 0 });
+  assert.equal(t.v.watching, null, 'an update for another shot isn’t shown');
+  t.v.remote({ n: 6, a: 0.2, p: 0 });
+  t.v.update(gameAfter(7), { me: 0, myTurn: false });
+  assert.equal(t.v.watching, null, 'their shot came: the replay instead');
+  t.v.remote({ n: 7, a: 0.2, p: 0 });
+  assert.equal(t.v.watching, null, 'not while the shot is still playing back');
+  playAll();
+  assert.ok(t.v.watching);
+  t.v.remote({ gone: true });
+  assert.equal(t.v.watching, null, 'they closed the game');
+});
+
+test('1.10: my own aim goes out as it changes, and not while it’s not my turn', () => {
+  frames = [];
+  const pg = page();
+  const sent = [];
+  const v = createPoolView(pg.root, { onShoot: () => {}, onAim: (a) => sent.push(a), name: () => 'You', mine: () => true });
+  v.update(gameAfter(6), { me: 0, myTurn: false });
+  assert.equal(sent.length, 0);
+  const g = gameAfter(6);
+  const me = P.current(g.moves.map((m) => m.m), g.id, 1).next;
+  v.update(g, { me, myTurn: true });
+  assert.ok(sent.length >= 1 && sent.at(-1).n === 6, 'my turn: where I start aiming');
+  const n0 = sent.length;
+  pg.parts.canvas.fire('keydown', { key: 'ArrowRight', preventDefault() {} });
+  assert.ok(sent.length > n0 && sent.at(-1).a !== sent[n0 - 1].a, 'turning the cue sends the new aim');
+  const n1 = sent.length;
+  v.update(g, { me, myTurn: true }); // the same again
+  assert.equal(sent.length, n1, 'nothing new, nothing sent');
+});

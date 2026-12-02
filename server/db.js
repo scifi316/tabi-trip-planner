@@ -350,6 +350,18 @@ export function openDb(dataDir) {
       PRIMARY KEY (game_id, seq)
     );
     CREATE UNIQUE INDEX IF NOT EXISTS game_moves_client ON game_moves(game_id, user_id, client_id) WHERE client_id IS NOT NULL;
+    -- One-player games (1.10): every finished game's score. The leaderboard is each person's best.
+    CREATE TABLE IF NOT EXISTS solo_scores (
+      id INTEGER PRIMARY KEY,
+      user_id INTEGER NOT NULL,
+      game TEXT NOT NULL,
+      score INTEGER NOT NULL,
+      level INTEGER NOT NULL,
+      client_id TEXT,
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS solo_scores_game ON solo_scores(game, user_id, score);
+    CREATE UNIQUE INDEX IF NOT EXISTS solo_scores_client ON solo_scores(user_id, client_id) WHERE client_id IS NOT NULL;
     CREATE TABLE IF NOT EXISTS chat_reactions (
       message_id INTEGER NOT NULL,
       user_id INTEGER NOT NULL,

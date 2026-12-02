@@ -1885,3 +1885,64 @@ button.c4-col:not([disabled]):hover .c4-cell.next, button.c4-col:focus-visible .
 .pool-check-facts { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0 0 12px; font-size: 14px; }
 .pool-check-facts dt { color: var(--ink-2); }
 .pool-check-facts dd { margin: 0; overflow-wrap: anywhere; }
+
+/* ---------- 1.10: the game button by the message box, and Temari ---------- */
+.g-tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 2px 0 12px; }
+.g-tile { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 12px 6px 10px; border: 0; border-radius: 16px; background: var(--surface-2); color: inherit; font-size: 14px; text-align: center; }
+.g-tile:hover:not([disabled]) { box-shadow: inset 0 0 0 2px var(--accent); }
+.g-tile[disabled] { opacity: .45; }
+.g-tile > span:last-child { font-size: 12px; color: var(--ink-2); }
+.g-tile-art { display: grid; place-items: center; width: 56px; height: 56px; margin-bottom: 4px; border-radius: 14px; }
+.g-tile-art.c4 { grid-template-columns: repeat(2, 16px); gap: 4px; place-content: center; background: #2f5fc4; }
+.g-tile-art.c4 i { width: 16px; height: 16px; border-radius: 50%; background: #e5382e; }
+.g-tile-art.c4 i:nth-child(2n) { background: #f4c63d; }
+.g-tile-art.pool { background: #1d7a4c; box-shadow: inset 0 0 0 4px #6b4226; }
+.g-tile-art.pool i { width: 18px; height: 18px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff 0 12%, #1c1c1c 13% 100%); }
+.g-tile-art.temari, .tm-icon { background: radial-gradient(circle at 50% 50%, #d8342c 0 22%, transparent 23%), radial-gradient(circle at 35% 30%, #fff 0 4%, transparent 5%),
+  repeating-conic-gradient(from 0deg, #2f6fd0 0 30deg, #f0b429 30deg 60deg); border-radius: 50%; box-shadow: inset 0 0 0 3px #16223d; }
+.tm-icon { width: 40px; height: 40px; flex: none; }
+.g-all { width: 100%; justify-content: center; position: relative; }
+.g-all .games-badge { position: static; margin-left: 4px; }
+.g-solo-row { display: flex; align-items: center; gap: 12px; }
+.g-solo-row .grow { display: flex; flex-direction: column; min-width: 0; }
+.g-solo-board { margin-top: 8px; font-size: 14px; }
+.g-solo-board summary { cursor: pointer; color: var(--accent); font-weight: 600; padding: 4px 0; }
+
+.sheet.game-sheet.temari-sheet { max-height: calc(100dvh - var(--safe-t) - 10px); }
+@media (min-width: 900px) { .sheet.game-sheet.temari-sheet { width: min(640px, calc(100vw - 132px)); } }
+.tm-hud { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.tm-stat { flex: 1; display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
+.tm-stat b { font-size: 17px; }
+.tm-stat span { font-size: 12px; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tm-stage { position: relative; width: fit-content; margin: 0 auto; }
+.tm-canvas { display: block; border-radius: 14px; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; box-shadow: 0 2px 10px rgba(0, 0, 0, .25); }
+.tm-canvas:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+.tm-over { position: absolute; inset: 0; display: grid; place-items: center; padding: 16px; background: rgba(12, 18, 34, .55); border-radius: 14px; }
+.tm-card { max-width: 340px; width: 100%; max-height: 100%; overflow: auto; padding: 18px; border-radius: 16px; background: var(--surface); color: var(--ink); text-align: center; box-shadow: 0 8px 28px rgba(0, 0, 0, .3); }
+.tm-card h3 { margin: 0 0 8px; font-size: 19px; }
+.tm-card p { margin: 0 0 10px; }
+.tm-final b { font-size: 28px; display: block; }
+.tm-final .tag { margin-left: 6px; }
+.tm-actions { display: flex; justify-content: center; gap: 8px; margin-top: 10px; }
+.tm-pop { position: absolute; top: 10px; left: 50%; transform: translate(-50%, -6px); margin: 0; padding: 4px 12px; border-radius: 99px; background: rgba(0, 0, 0, .6); color: #fff; font-weight: 700; opacity: 0; transition: opacity .15s, transform .15s; pointer-events: none; }
+.tm-pop.on { opacity: 1; transform: translate(-50%, 0); }
+@media (prefers-reduced-motion: reduce) { .tm-pop { transition: none; } }
+.tm-board { list-style: none; margin: 6px 0 0; padding: 0; text-align: left; }
+.tm-board li { display: flex; align-items: center; gap: 9px; padding: 5px 4px; border-radius: 9px; }
+.tm-board li.me { background: var(--accent-soft); }
+.tm-board .grow { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.2; }
+.tm-board small { font-size: 12px; color: var(--ink-2); }
+.tm-rank { width: 18px; text-align: right; color: var(--ink-2); font-size: 13px; }
+.tm-board .avatar { width: 26px; height: 26px; font-size: 11px; }
+.game-card.solo .g-card-btns { margin-top: 7px; }
+.tm-root { display: flex; flex-direction: column; }
+@media (orientation: landscape) and (max-height: 520px) {
+  .temari-sheet .sheet-head .sub { display: none; }
+  .tm-root { flex-direction: row; align-items: flex-start; gap: 14px; }
+  .tm-hud { flex-direction: column; align-items: stretch; width: 120px; flex: none; margin: 0; gap: 12px; }
+  .tm-hud .icon-btn { align-self: flex-start; }
+  .tm-card { padding: 12px; font-size: 14px; }
+  .tm-card h3 { font-size: 16px; margin-bottom: 4px; }
+  .tm-card p { margin-bottom: 6px; }
+  .tm-final b { font-size: 22px; }
+}

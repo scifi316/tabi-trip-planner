@@ -38,6 +38,7 @@ export const state = {
   stays: [], // where the group sleeps
   legs: [], // flights, trains, buses and ferries between stays (TA-37)
   meetups: [], // meet-up pins I'm in (TA-38)
+  solo: {}, // one-player games' trip leaderboards (1.10): { temari: [{ userId, best, level, at, plays }] }
   chats: [], // [{ id, name, members, readId, unread, last }]
   chatMsgs: {}, // chat id -> { list: [messages, oldest first], more }
   chatViewing: null, // the chat open on screen (set by chat.js)
@@ -53,7 +54,7 @@ function persist() {
     localStorage.setItem(LS.state, JSON.stringify({
       me: state.me, trip: state.trip, users: [...state.users, ...(state.formerUsers || [])], places: [...state.places.values()], subgroups: state.subgroups,
       expenses: [...state.expenses.values()], locations: state.locations, activity: state.activity.slice(0, 30), config: state.config,
-      notifications: state.notifications.slice(0, 60), unread: state.unread, reactions: state.reactions.slice(0, 60), customEmojis: state.customEmojis, photos: state.photos, stays: state.stays, legs: state.legs, meetups: state.meetups,
+      notifications: state.notifications.slice(0, 60), unread: state.unread, reactions: state.reactions.slice(0, 60), customEmojis: state.customEmojis, photos: state.photos, stays: state.stays, legs: state.legs, meetups: state.meetups, solo: state.solo,
       games: [...state.games.values()].slice(0, 40),
       chats: state.chats, chatMsgs: Object.fromEntries(Object.entries(state.chatMsgs).map(([k, b]) => [k, { list: b.list.filter((x) => x.id).slice(-40), more: true }])),
     }));
@@ -69,7 +70,7 @@ export function loadCached() {
     setUsers(c.users);
     Object.assign(state, { me: c.me, trip: c.trip, subgroups: c.subgroups || [], locations: onlyValid(c.locations), activity: c.activity || [], config: c.config || {},
       notifications: c.notifications || [], unread: c.unread || 0, reactions: c.reactions || [], customEmojis: c.customEmojis || [], photos: c.photos || { list: [], bytes: 0, limit: 0 }, stays: c.stays || [], legs: c.legs || [], meetups: (c.meetups || []).filter((x) => x.at > Date.now() - 3600e3),
-      chats: c.chats || [], chatMsgs: c.chatMsgs || {} });
+      chats: c.chats || [], chatMsgs: c.chatMsgs || {}, solo: c.solo || {} });
     state.games = new Map((c.games || []).map((g) => [g.id, g]));
     state.places = new Map((c.places || []).map((p) => [p.id, p]));
     state.expenses = new Map((c.expenses || []).map((e) => [e.id, e]));
@@ -163,6 +164,7 @@ function handle(m) {
       state.stays = m.stays || [];
       state.legs = m.legs || [];
       state.meetups = m.meetups || [];
+      state.solo = m.solo || {};
       state.chats = m.chats || [];
       state.games = new Map((m.games || []).map((g) => [g.id, g]));
       state.expenseReset = m.expenseReset || null;
@@ -226,6 +228,8 @@ function handle(m) {
     case 'chat': chatIncoming(m.m); break;
     case 'chat.update': chatUpdated(m.m); break;
     case 'game': gameIncoming(m.g); break;
+    case 'gameaim': emit('gameaim', m); break; // the other player's aim, live (not kept)
+    case 'solo': state.solo = { ...state.solo, [m.game]: m.board || [] }; emit('solo', { game: m.game }); persistSoon(); break;
     case 'stays': state.stays = m.stays || []; emit('stays'); persistSoon(); break;
     case 'legs': state.legs = m.legs || []; emit('legs'); persistSoon(); break;
     case 'meetups': state.meetups = m.list || []; emit('meetups'); persistSoon(); break;
@@ -254,7 +258,7 @@ function flushOutbox() {
 
 // Ops that change shared data go through the outbox so they survive being offline.
 const QUEUED = new Set(['place.add', 'place.bulk', 'place.update', 'place.delete', 'place.vote', 'place.reorder',
-  'expense.save', 'expense.delete', 'group.save', 'group.member', 'group.delete', 'chat.send', 'game.move']);
+  'expense.save', 'expense.delete', 'group.save', 'group.member', 'group.delete', 'chat.send', 'game.move', 'solo.score']);
 
 export function op(name, data = {}) {
   const id = Math.random().toString(36).slice(2) + Date.now().toString(36);
@@ -425,6 +429,17 @@ function applyLocal(name, d) {
       if (!g || g.status !== 'active' || g.moves.length !== d.seq) return;
       state.games.set(g.id, { ...g, pending: { m: d.move, by: meId, clientId: d.clientId } });
       emit('games', { id: g.id, local: true });
+      persistSoon();
+      return;
+    }
+    case 'solo.score': { // my best shows on the leaderboard straight away, even offline
+      const list = (state.solo[d.game] || []).slice();
+      const i = list.findIndex((r) => r.userId === meId);
+      if (i < 0) list.push({ userId: meId, best: d.score, level: d.level, at: now, plays: 1 });
+      else list[i] = { ...list[i], plays: (list[i].plays || 0) + 1, ...(d.score > list[i].best ? { best: d.score, level: d.level, at: now } : {}) };
+      list.sort((a, b) => b.best - a.best || a.at - b.at);
+      state.solo = { ...state.solo, [d.game]: list };
+      emit('solo', { game: d.game, local: true });
       persistSoon();
       return;
     }

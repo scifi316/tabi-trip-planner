@@ -228,6 +228,22 @@ export function createGames({ db, now = Date.now, chat, nameOf, isActive, sendTo
     return fresh;
   }
 
+  // 1.10: live aiming. A player's aim between shots goes to everyone with the game open who can watch
+  // it. Not stored, and nothing else in it: only numbers, clamped to the table.
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.round(+v || 0)));
+  function aim(user, msg) {
+    const g = get(msg?.id);
+    if (!g || g.kind !== 'pool' || g.status !== 'active' || !isPlayer(g, user.id)) return null;
+    if (msg.gone) return { g, out: { t: 'gameaim', id: g.id, by: user.id, gone: true } };
+    const a = +msg.a;
+    if (!Number.isFinite(a) || !Number.isInteger(msg.n) || msg.n < 0 || msg.n > 400) return null;
+    const out = { t: 'gameaim', id: g.id, by: user.id, n: msg.n, a: Math.round(Math.max(-Math.PI, Math.min(Math.PI, a)) * 1e4) / 1e4,
+      p: clamp(msg.p, 0, pool.MAX_POWER), s: Array.isArray(msg.s) ? [clamp(msg.s[0], -pool.SPIN_MAX, pool.SPIN_MAX), clamp(msg.s[1], -pool.SPIN_MAX, pool.SPIN_MAX)] : [0, 0],
+      c: Array.isArray(msg.c) ? [clamp(msg.c[0], 0, pool.L), clamp(msg.c[1], 0, pool.W)] : null };
+    return { g, out };
+  }
+  const canWatchGame = (userId, g) => canWatch(userId, g);
+
   function view(userId, id) {
     const g = get(id);
     if (!g || !canWatch(userId, g)) fail('That game isn’t in any of your chats.');
@@ -241,5 +257,5 @@ export function createGames({ db, now = Date.now, chat, nameOf, isActive, sendTo
   }
 
   const stats = () => db.prepare(`SELECT COUNT(*) n, SUM(status = 'active') active, SUM(status = 'invited') invited, SUM(status = 'over') over FROM games`).get();
-  return { create, accept, decline, cancel, move, resign, rematch, view, listFor, stats, OPEN };
+  return { create, accept, decline, cancel, move, resign, rematch, view, listFor, stats, aim, canWatchGame, OPEN };
 }

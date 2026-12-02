@@ -10,7 +10,7 @@ import { wideScreen, markRead as markNotifsRead } from './notifications.js';
 import { decodeImage, shrinkImage } from './photos.js';
 import { photoZoom, openOnPinch } from './photozoom.js';
 import { meetupChatHtml, openFromChat } from './meetups.js';
-import { cardHtml, onCardClick, openLobby, waitingOnMe } from './games.js';
+import { cardHtml, onCardClick, openLobby, openPicker, soloCardHtml, onSoloCardClick, waitingOnMe } from './games.js';
 
 const PAGE = 40;
 const GROUP_GAP = 5 * 60e3;   // messages closer than this from the same person share one name/avatar
@@ -53,6 +53,7 @@ export function preview(m) {
   if (m.kind === 'photo') return `📷 ${m.text || (m.media?.gif ? 'GIF' : 'Photo')}`;
   if (m.kind === 'gif') return 'GIF';
   if (m.kind === 'game') return `🎮 ${m.text || 'A game'}`;
+  if (m.kind === 'solo') return `🏆 ${m.text || 'A new record'}`;
   return String(m.text || '').replace(/\s+/g, ' ');
 }
 
@@ -126,6 +127,7 @@ function msgHtml(m, { first, last }) {
     : m.pending ? `<span class="msg-time" aria-label="Sending">${icon('clock', 'small')}</span>` : `<time class="msg-time" datetime="${new Date(m.at).toISOString()}">${time(m.at)}</time>`;
   const body = del ? `<div class="bubble deleted">${icon('trash', 'small')}${mine ? 'You deleted this message' : 'Message deleted'}</div>`
     : m.kind === 'game' ? `<div class="bubble k-game">${cardHtml(m)}${status}</div>`
+    : m.kind === 'solo' ? `<div class="bubble k-game">${soloCardHtml(m)}${status}</div>`
     : `<div class="bubble k-${m.kind}${big ? ' big' : ''}${m.media && !m.text ? ' bare' : ''}${(m.mentions || []).includes(meId()) ? ' at-me' : ''}">
         ${quoteHtml(m)}${mediaHtml(m)}${m.kind === 'meetup' && m.meetup ? meetupChatHtml(m) : m.text && m.kind !== 'gif' ? `<div class="msg-text">${big ? withEmojis(m.text) : richText(m)}</div>` : ''}${status}</div>`;
   return `<div class="msg${mine ? ' mine' : ''}${first ? ' first' : ''}${last ? ' last' : ''}${m.pending ? ' pending' : ''}" data-id="${m.id || ''}" data-cid="${esc(m.clientId || '')}">
@@ -455,7 +457,7 @@ function onMsgClick(e) {
   if (!el || Date.now() - pressedAt < 600) return;
   const m = msgById(el);
   if (!m) return;
-  if (!e.target.closest('[data-act], [data-rx]') && onCardClick(e)) return; // a game's card
+  if (!e.target.closest('[data-act], [data-rx]') && (onSoloCardClick(e) || onCardClick(e))) return; // a game's card, or a solo record
   const rx = e.target.closest('[data-rx]');
   if (rx) return react(m, rx.dataset.rx, !(m.reactions?.[rx.dataset.rx] || []).includes(meId()));
   if (e.target.closest('[data-act]')) return openActions(el);
@@ -582,6 +584,7 @@ function renderComposer() {
     <div class="composer-row">
       <label class="icon-btn comp-btn" aria-label="Send a photo" data-tip="Send a photo">${icon('camera')}<input type="file" accept="image/*" data-file hidden></label>
       ${state.config.gifSearch ? '<button class="icon-btn comp-btn gif-btn" data-gif aria-label="Send a GIF" data-tip="Search KLIPY for a GIF">GIF</button>' : ''}
+      <button class="icon-btn comp-btn" data-play aria-label="Play a game" data-tip="Play a game here">${icon('game')}</button>
       <div class="comp-field">
         <textarea rows="1" maxlength="2000" placeholder="Message ${esc(c?.name || '')}" aria-label="Message ${esc(c?.name || '')}" enterkeyhint="${coarse() ? 'enter' : 'send'}"></textarea>
         <button class="icon-btn comp-emoji" data-emoji aria-label="Custom emojis" data-tip="Custom emojis">${icon('smile')}</button>
@@ -603,6 +606,7 @@ function renderComposer() {
   send.onclick = () => { sendText(); if (coarse()) ta.focus(); };
   box.querySelector('[data-file]').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) sendPhoto(f); };
   box.querySelector('[data-gif]')?.addEventListener('click', openGifs);
+  box.querySelector('[data-play]').onclick = () => openPicker(openId);
   box.querySelector('[data-emoji]').onclick = () => openEmojiPicker({ title: 'Custom emojis', onPick: (e) => insertAtCaret(`${e} `) });
   renderReply();
 }
