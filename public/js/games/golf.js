@@ -3,7 +3,7 @@
 // done the next hole starts, and whoever took fewer strokes goes first on it. Fewest strokes after the
 // last hole wins; the same number is a draw.
 //
-// 2.1.0: twelve holes, and each game plays 3 or 4 of them picked at random (its course). The first six
+// 2.1.0: twenty holes, and each game plays 3 or 4 of them picked at random (its course). The first six
 // holes are the 2.0 course: a game started before 2.1.0 has no course of its own and plays those six.
 // The new holes have hills, dips and a tilted green. On your own, a round is 3 or 4 random holes too,
 // scored against par.
@@ -55,6 +55,15 @@ export const HOLES = [
   { name: 'Side slope', par: 3, tee: [12, 90], cup: [46, 14], walls: [[26, 46, 60, 50]], sand: [], tilts: [[0, 24, 60, 76, -400, 0]] },
   { name: 'The volcano', par: 3, tee: [30, 90], cup: [30, 26], walls: [], sand: [[4, 56, 20, 66], [40, 56, 56, 66]], hills: [[30, 26, 12, 2100]] },
   { name: 'Moguls', par: 3, tee: [20, 92], cup: [42, 10], walls: [], sand: [], hills: [[17, 30, 9, 1400], [43, 30, 9, 1400], [30, 49, 9, 1400], [17, 68, 9, 1400], [43, 68, 9, 1400]] },
+  // 2.1.0, eight more (TA-62)
+  { name: 'The gully', par: 2, tee: [8, 92], cup: [30, 12], walls: [], sand: [], tilts: [[0, 20, 30, 80, 350, 0], [30, 20, 60, 80, -350, 0]] },
+  { name: 'Island', par: 2, tee: [30, 90], cup: [30, 22], walls: [], sand: [[14, 8, 46, 12], [14, 12, 18, 36], [42, 12, 46, 36], [14, 32, 25, 36], [35, 32, 46, 36]], hills: [[30, 22, 9, 900]] },
+  { name: 'Switchback', par: 3, tee: [8, 92], cup: [52, 14], walls: [[0, 66, 40, 70], [20, 40, 60, 44]], sand: [], tilts: [[0, 44, 60, 66, -300, 0]] },
+  { name: 'The crater', par: 3, tee: [30, 90], cup: [30, 26], walls: [[14, 38, 46, 42], [14, 16, 18, 38], [42, 16, 46, 38]], sand: [], hills: [[30, 26, 11, -1000]] },
+  { name: 'S-bend', par: 2, tee: [50, 92], cup: [12, 12], walls: [], sand: [], tilts: [[0, 20, 60, 50, 400, 0], [0, 50, 60, 80, -400, 0]] },
+  { name: 'Pinball', par: 3, tee: [30, 92], cup: [30, 10], walls: [[12, 28, 16, 32], [28, 22, 32, 26], [44, 28, 48, 32], [20, 44, 24, 48], [36, 44, 40, 48], [12, 60, 16, 64], [28, 54, 32, 58], [44, 60, 48, 64]], sand: [] },
+  { name: 'Downhill', par: 2, tee: [30, 90], cup: [44, 16], walls: [[20, 46, 40, 50]], sand: [[32, 4, 56, 9]], tilts: [[0, 24, 60, 84, 0, -380]] },
+  { name: 'The saddle', par: 2, tee: [12, 92], cup: [48, 12], walls: [], sand: [], hills: [[14, 48, 12, 1300], [46, 48, 12, 1300], [30, 30, 9, -900], [30, 66, 9, -900]] },
 ].map((h) => ({
   ...h, tee: u(h.tee), cup: u(h.cup), walls: h.walls.map(u), sand: h.sand.map(u),
   // Each hill in units, with what its pull is worked out from: its radius squared, and 2.598k (the

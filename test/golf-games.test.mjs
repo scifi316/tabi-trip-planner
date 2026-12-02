@@ -181,3 +181,57 @@ test('mini golf on your own: the server replays the round for its score, keeps e
   assert.deepEqual(fresh.state.solo.temari, []);
   fresh.close();
 });
+
+// ---------- 2.1.0 (TA-61): the games leaderboard ----------
+async function c4win(winner, loser, chatId) { // the challenger moves first: column 0 against column 1, four in a row
+  const r = await winner.op('game.create', { kind: 'c4', chat: chatId, opponent: loser.id });
+  assert.equal(r.ok, true, r.error);
+  let g = (await loser.op('game.accept', { id: r.g.id })).g;
+  for (let i = 0; i < 7; i++) { const res = await (i % 2 ? loser : winner).op('game.move', { id: g.id, seq: g.moves.length, move: i % 2 ? 1 : 0 }); assert.equal(res.ok, true, res.error); g = res.g; }
+  assert.equal(g.status, 'over');
+  return g;
+}
+const board = async (p, chatId) => { const r = await p.op('game.standings', { chat: chatId }); assert.equal(r.ok, true, r.error); return r.list; };
+const recOf = (list, id) => list.find((r) => r.userId === id) || { won: 0, lost: 0, drawn: 0, kinds: {} };
+
+test('games leaderboard: every finished game in a chat, wins, losses and draws, all time and per game', async () => {
+  const { Kai, Ana, Sam } = people;
+  const before = await board(Kai, 'trip');
+  // Kai beats Ana at Connect 4; Ana resigns a pool game; a mini golf draw; a challenge Ana turns down
+  await c4win(Kai, Ana, 'trip');
+  const pg = await Ana.op('game.create', { kind: 'pool', chat: 'trip', opponent: Kai.id });
+  await Kai.op('game.accept', { id: pg.g.id });
+  await Ana.op('game.resign', { id: pg.g.id });
+  const t = Date.now();
+  db.prepare(`INSERT INTO games(kind, chat, p1, p2, first, status, result, winner, created_at, updated_at, ended_at) VALUES('golf', 'trip', ?, ?, ?, 'over', 'draw', NULL, ?, ?, ?)`).run(Kai.id, Ana.id, Kai.id, t, t, t);
+  const no = await Kai.op('game.create', { kind: 'c4', chat: 'trip', opponent: Ana.id });
+  await Ana.op('game.decline', { id: no.g.id });
+  const after = await board(Kai, 'trip');
+  const d = (id, k) => { const a = recOf(after, id), b = recOf(before, id); return k ? ['won', 'lost', 'drawn'].map((x) => (a.kinds[k]?.[x] || 0) - (b.kinds[k]?.[x] || 0)) : [a.won - b.won, a.lost - b.lost, a.drawn - b.drawn]; };
+  assert.deepEqual(d(Kai.id), [2, 0, 1], 'Kai: two wins (one a resignation) and a draw; the declined challenge isn’t a game');
+  assert.deepEqual(d(Ana.id), [0, 2, 1]);
+  assert.deepEqual(d(Kai.id, 'c4'), [1, 0, 0]);
+  assert.deepEqual(d(Kai.id, 'pool'), [1, 0, 0]);
+  assert.deepEqual(d(Kai.id, 'golf'), [0, 0, 1]);
+  // Everyone in the chat gets the same; it counts every game, not just the last two weeks
+  db.prepare("UPDATE games SET ended_at = ?, updated_at = ? WHERE chat = 'trip' AND kind = 'golf' AND result = 'draw'").run(t - 400 * 864e5, t - 400 * 864e5);
+  assert.deepEqual(await board(Sam, 'trip'), await board(Kai, 'trip'));
+  assert.deepEqual(recOf(await board(Sam, 'trip'), Kai.id), recOf(after, Kai.id), 'a draw from over a year ago still counts');
+});
+
+test('games leaderboard: each chat its own; only people in the chat can see it; people who left aren’t listed', async () => {
+  const { Kai, Ana, Sam } = people;
+  const dm = `dm:${Math.min(Kai.id, Ana.id)}-${Math.max(Kai.id, Ana.id)}`;
+  const trip = await board(Kai, 'trip');
+  await c4win(Ana, Kai, dm);
+  const list = await board(Ana, dm);
+  assert.deepEqual(list.map((r) => [r.userId, r.won, r.lost]).sort(), [[Ana.id, 1, 0], [Kai.id, 0, 1]].sort(), 'only the game played in the direct message');
+  assert.deepEqual(await board(Kai, 'trip'), trip, 'and it’s not in the trip chat’s');
+  const nope = await Sam.op('game.standings', { chat: dm });
+  assert.equal(nope.ok, false, 'Sam isn’t in their direct messages');
+  // Someone who left the trip drops off the leaderboard
+  db.prepare('UPDATE users SET removed_at = ? WHERE id = ?').run(Date.now(), Ana.id);
+  try {
+    assert.equal((await board(Kai, 'trip')).some((r) => r.userId === Ana.id), false);
+  } finally { db.prepare('UPDATE users SET removed_at = NULL WHERE id = ?').run(Ana.id); }
+});

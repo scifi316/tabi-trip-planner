@@ -277,6 +277,27 @@ export function createGames({ db, now = Date.now, chat, nameOf, isActive, sendTo
     return rows.filter((g) => canWatch(userId, g)).slice(0, 80).map(out);
   }
 
+  // 2.1.0 (TA-61): the games leaderboard for a chat. Every game finished there, all time: each person's
+  // wins, losses and draws, in all and for each game. A resignation is a win for the other player;
+  // challenges declined or taken back weren't played. People who have left the trip aren't listed.
+  // The phone sorts it (most wins first) for whichever game is picked.
+  function standings(userId, chatId) {
+    chatId = String(chatId || '');
+    if (!chat.canSee(userId, chatId)) fail('You’re not in that chat.');
+    const rows = db.prepare(`SELECT kind, p1, p2, winner, result FROM games WHERE chat = ? AND status = 'over'`).all(chatId);
+    const by = new Map();
+    const rec = (id) => { if (!by.has(id)) by.set(id, { userId: id, won: 0, lost: 0, drawn: 0, kinds: {} }); return by.get(id); };
+    for (const g of rows) {
+      if (!GAME_KINDS[g.kind]) continue;
+      for (const id of [g.p1, g.p2]) {
+        const r = rec(id), k = (r.kinds[g.kind] ||= { won: 0, lost: 0, drawn: 0 });
+        const how = g.result === 'draw' || !g.winner ? 'drawn' : g.winner === id ? 'won' : 'lost';
+        r[how]++; k[how]++;
+      }
+    }
+    return [...by.values()].filter((r) => isActive(r.userId));
+  }
+
   const stats = () => db.prepare(`SELECT COUNT(*) n, SUM(status = 'active') active, SUM(status = 'invited') invited, SUM(status = 'over') over FROM games`).get();
-  return { create, accept, decline, cancel, move, resign, rematch, view, listFor, stats, aim, canWatchGame, OPEN };
+  return { create, accept, decline, cancel, move, resign, rematch, view, listFor, standings, stats, aim, canWatchGame, OPEN };
 }

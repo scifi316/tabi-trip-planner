@@ -9,14 +9,19 @@
         "TA-57",
         "TA-58",
         "TA-59",
-        "TA-60"
+        "TA-60",
+        "TA-61",
+        "TA-62",
+        "TA-63"
       ],
       "changes": [
+        "A games leaderboard in each chat's Games list: who has won the most Connect 4, pool and mini golf games there, all time.",
         "Mini golf on your own: 3 or 4 holes picked at random, scored against par. Your best goes on a trip leaderboard in the Games list.",
-        "Six new mini golf holes with hills, dips and a sloping green: The hump, The bowl, Twin peaks, Side slope, The volcano and Moguls.",
-        "A mini golf challenge plays 3 or 4 holes picked at random from all twelve, so games are quicker and different each time.",
+        "Fourteen new mini golf holes, twenty in all, with hills, dips, sloping greens and bumpers. Try The volcano, The crater and Switchback.",
+        "A mini golf challenge plays 3 or 4 holes picked at random from all twenty, so games are quicker and different each time.",
         "Height lines show where the green goes up and down: light rings for a hill, dark rings for a dip, arrows on a slope. A key under the course explains them.",
         "Mini golf games already being played keep their six holes to the end.",
+        "Putting near the edge of the screen, you can now reach full power. The power shows as you drag.",
         "Fixed: a mini golf putt could stop rolling on screen, and then nobody could take the next putt until the game was opened again."
       ]
     },

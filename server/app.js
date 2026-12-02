@@ -2259,6 +2259,7 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
       case 'game.resign': return { ok: true, g: games.resign(user, d.id) };
       case 'game.rematch': return { ok: true, g: games.rematch(user, d.id) };
       case 'game.get': return { ok: true, g: games.view(user.id, d.id) };
+      case 'game.standings': return { ok: true, chat: String(d.chat || ''), list: games.standings(user.id, d.chat) }; // the games leaderboard (2.1.0)
       case 'solo.score': return solo.submit(user, d);
       case 'stay.save': {
         const s = d.stay || {};

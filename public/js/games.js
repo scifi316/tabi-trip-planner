@@ -364,7 +364,14 @@ on('solo', () => {
   if (picker && !picker.closed) renderPicker();
   if (soloGolf?.view && golf.over(soloGolf.view.state)) renderSoloGolf(); // the leaderboard on the end card
 });
+const endedSeen = new Set();
 on('games', (d) => {
+  // A game in the open games list's chat just ended: the leaderboard has changed (2.1.0)
+  const g = d?.id && state.games.get(d.id);
+  if (g && g.status === 'over' && !endedSeen.has(g.id)) {
+    endedSeen.add(g.id);
+    if (lobby && !lobby.closed && g.chat === lobbyChat && !d.local) loadStandings(lobbyChat);
+  }
   const shown = sheetId && state.games.get(sheetId);
   if (sheet && shown && (!d?.id || d.id === sheetId || d.id === shown.rematchId || d.id === shown.rematchOf)) renderSheet();
   if (lobby && !lobby.closed) renderLobby();
@@ -387,6 +394,7 @@ export function openLobby(chat = 'trip') {
   lobby = openSheet({ title: 'Games', sub: watchLine(chat), className: 'games-sheet', onClose: () => { lobby = null; } });
   lobby.body.addEventListener('click', onLobbyClick);
   renderLobby();
+  loadStandings(chat);
 }
 export const gamesIn = (chat) => [...state.games.values()].filter((g) => !chat || g.chat === chat);
 
@@ -418,6 +426,7 @@ function renderLobby() {
       : `<h3>Challenge someone to</h3><div class="g-kinds">${Object.entries(NAMES).map(([k, n]) => `<button class="btn primary" data-pick="${k}" ${others.length ? '' : 'disabled'}>${icon('game')}${n}</button>`).join('')}</div>`}
     </section>
     ${groups.filter(([, gs]) => gs.length).map(([title, gs]) => `<section class="g-sec"><h3>${title}</h3>${gs.map(rowHtml).join('')}</section>`).join('')}
+    ${picking ? '' : standingsHtml(chat)}
     ${picking ? '' : soloHtml()}
     ${results.length ? `<section class="g-sec"><h3>Recent results</h3><ul class="g-results">${results.map((g) => `<li><button data-open="${g.id}"><span class="grow">${esc(resultLine(g))}</span><time>${esc(ago(g.endedAt || g.updatedAt))}</time></button></li>`).join('')}</ul></section>` : ''}
     ${!list.length && !picking ? '<p class="help g-empty">No games here yet. Challenge someone, and everyone in this chat can watch.</p>' : ''}
@@ -437,6 +446,9 @@ function pickList(kind, others, online) {
 }
 async function onLobbyClick(e) {
   if (e.target.closest('[data-golf-solo]')) { lobby.close(); return openGolfSolo(); }
+  const st = e.target.closest('[data-st-kind]');
+  if (st) { standingsKind = st.dataset.stKind; return renderLobby(); }
+  if (e.target.closest('[data-st-more]')) { standingsAll = !standingsAll; return renderLobby(); }
   const pick = e.target.closest('[data-pick]');
   if (pick) { picking = pick.dataset.pick || 'c4'; return renderLobby(); }
   if (e.target.closest('[data-pick-cancel]')) { picking = false; return renderLobby(); }
@@ -446,6 +458,43 @@ async function onLobbyClick(e) {
   if (vs) { const kind = picking || 'c4'; lobby.close(); return challenge(+vs.dataset.vs, lobbyChat, kind); }
   const o = e.target.closest('[data-open]');
   if (o) openGame(+o.dataset.open);
+}
+
+// ---------- the games leaderboard (2.1.0, TA-61) ----------
+// Who has won the most games in this chat, all time: from the server (the app only keeps two weeks of
+// finished games), fetched when the list opens and again when a game in this chat ends. All games
+// together, or one at a time.
+const standings = new Map(); // chat → [{ userId, won, lost, drawn, kinds: { c4: { won, lost, drawn }, … } }]
+let standingsKind = 'all', standingsAll = false;
+async function loadStandings(chat) {
+  const r = await op('game.standings', { chat });
+  if (!r.ok || !Array.isArray(r.list)) return; // offline: keep what we had
+  standings.set(chat, r.list);
+  if (lobby && !lobby.closed && lobbyChat === chat) renderLobby();
+}
+const played = (x) => x.won + x.lost + x.drawn;
+const winRate = (x) => (played(x) ? (x.won + x.drawn / 2) / played(x) : 0);
+export function rankStandings(list, kind = 'all') {
+  const of = (r) => (kind === 'all' ? r : r.kinds?.[kind] || { won: 0, lost: 0, drawn: 0 });
+  const rows = list.map((r) => ({ userId: r.userId, ...of(r) })).filter((x) => played(x) > 0)
+    .sort((a, b) => b.won - a.won || winRate(b) - winRate(a) || a.lost - b.lost || who(a.userId).localeCompare(who(b.userId)));
+  // The same record shares a place
+  rows.forEach((x, i) => { const p = rows[i - 1]; x.rank = p && p.won === x.won && p.lost === x.lost && p.drawn === x.drawn ? p.rank : i + 1; });
+  return rows;
+}
+function standingsHtml(chat) {
+  const list = standings.get(chat);
+  if (!list?.length) return '';
+  const kinds = Object.keys(NAMES).filter((k) => list.some((r) => r.kinds?.[k]));
+  const kind = kinds.includes(standingsKind) ? standingsKind : 'all';
+  const rows = rankStandings(list, kind);
+  const shown = standingsAll || rows.length <= 6 ? rows : rows.slice(0, 5);
+  const line = (x) => `${played(x)} played · ${x.lost} lost${x.drawn ? ` · ${x.drawn} drawn` : ''}`;
+  return `<section class="g-sec g-standings"><h3>Leaderboard</h3>
+    ${kinds.length > 1 ? `<div class="seg g-st-kinds" role="group" aria-label="Which game">${['all', ...kinds].map((k) => `<button type="button" data-st-kind="${k}" aria-pressed="${k === kind}">${k === 'all' ? 'All' : NAMES[k]}</button>`).join('')}</div>` : `<p class="help">${NAMES[kinds[0]]} games played in this chat.</p>`}
+    <ol class="tm-board g-st-list">${shown.map((x) => `<li class="${x.userId === meId() ? 'me' : ''}"><span class="tm-rank num">${x.rank}</span>${avatar(userById(x.userId))}<span class="grow">${esc(who(x.userId))}<small>${line(x)}</small></span><b class="num">${x.won}</b><small class="g-st-w">${x.won === 1 ? 'win' : 'wins'}</small></li>`).join('')}</ol>
+    ${rows.length > shown.length || standingsAll && rows.length > 6 ? `<button type="button" class="btn ghost small g-st-more" data-st-more>${standingsAll ? 'Show the top 5' : `Show all ${rows.length}`}</button>` : ''}
+  </section>`;
 }
 
 // One-player games: Temari and mini golf, each with my best and the top of its trip leaderboard

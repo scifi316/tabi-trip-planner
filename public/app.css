@@ -2027,6 +2027,12 @@ button.c4-col:not([disabled]):hover .c4-cell.next, button.c4-col:focus-visible .
 .golf-done h3 { margin: 0 0 6px; font-size: 18px; }
 .golf-done p { margin: 0 0 8px; }
 .golf-done .g-actions { justify-content: center; margin-top: 10px; }
+/* The games leaderboard in a chat's Games list (2.1.0) */
+.g-st-kinds { margin: 0 0 6px; }
+.g-st-kinds button { font-size: 12.5px; padding: 6px 2px; white-space: nowrap; } /* "Connect 4" on one line, even at 320 px */
+.g-st-list b.num { font-size: 17px; min-width: 1.4em; text-align: right; }
+.g-st-w { font-size: 12px; color: var(--ink-2); width: 2.4em; }
+.g-st-more { margin-top: 4px; }
 @media (min-width: 640px) and (orientation: landscape) {
   .game-wrap.golf { grid-template-columns: 240px minmax(0, 1fr); grid-template-rows: auto 1fr; grid-template-areas: "side board" "score board"; align-items: start; }
   .game-wrap.golf .game-side { display: flex; flex-direction: column; gap: 10px; }

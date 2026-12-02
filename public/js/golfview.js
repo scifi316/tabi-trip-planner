@@ -10,8 +10,23 @@ import * as G from './games/golf.js';
 
 const TAU = Math.PI * 2;
 export const BALL_COLOURS = ['#ffffff', '#ffc531']; // player 1, player 2
-const PULL_FULL = 0.36;   // dragging this share of the course's height is full power
+const PULL_FULL = 0.36;   // dragging this share of the course's height is full power, when there's room
 const MIN_POWER = 3;      // less than this is a cancel
+// 2.1.0 (TA-63): near the edge of the screen there may not be room to pull that far, so full power
+// needs no more than the room there is, from where the drag started to the edge it's heading for.
+// A margin is kept clear of the edges (more at the bottom, for the iPhone's home bar), and full
+// power never needs less than MIN_FULL, so a drag right at the edge isn't all-or-nothing.
+export const EDGE_GAP = 14, EDGE_GAP_BOTTOM = 30, MIN_FULL = 56;
+// How far a drag from (x, y) can go in the direction (ux, uy) (a unit vector) before the edge of a
+// w × h screen, in pixels
+export function roomToEdge(x, y, ux, uy, w, h) {
+  let t = Infinity;
+  if (ux > 1e-6) t = Math.min(t, (w - EDGE_GAP - x) / ux); else if (ux < -1e-6) t = Math.min(t, (x - EDGE_GAP) / -ux);
+  if (uy > 1e-6) t = Math.min(t, (h - EDGE_GAP_BOTTOM - y) / uy); else if (uy < -1e-6) t = Math.min(t, (y - EDGE_GAP) / -uy);
+  return Math.max(0, t);
+}
+// The power for a pull of d pixels: full power at `full` pixels, or at the room there is if that's less
+export const powerFor = (d, full, room) => Math.min(G.MAX_POWER, (d / Math.max(MIN_FULL, Math.min(full, room))) * G.MAX_POWER);
 
 export function createGolfView(root, { onShoot, onAim, onSettle, name = (p) => `Player ${p}`, mine = () => false } = {}) {
   root.innerHTML = `
@@ -196,6 +211,20 @@ export function createGolfView(root, { onShoot, onAim, onSettle, name = (p) => `
     c.strokeStyle = `hsl(${Math.round(120 - (p / G.MAX_POWER) * 120)}, 85%, 50%)`; c.lineWidth = 0.9 * G.S;
     c.beginPath(); c.moveTo(b[0] - dx * G.R * 1.3, b[1] - dy * G.R * 1.3); c.lineTo(b[0] - dx * (G.R * 1.3 + back), b[1] - dy * (G.R * 1.3 + back)); c.stroke();
     c.globalAlpha = 1;
+    if (!faint) drawPower(c, b, dx, dy, p);
+  }
+  // My putt's power as a number beside the ball (2.1.0, TA-63): off to the side of the aim, towards the
+  // middle of the course, so it's clear of the aim line, the band and the finger
+  function drawPower(c, b, dx, dy, p) {
+    const text = p >= G.MAX_POWER ? 'Full' : `${Math.round(p)}%`;
+    let nx = -dy, ny = dx;
+    if ((G.W / 2 - b[0]) * nx + (G.H / 2 - b[1]) * ny < 0) { nx = -nx; ny = -ny; }
+    const fs = 2.6 * G.S, pw = (text.length * 0.62 + 1.4) * fs, ph = 1.55 * fs;
+    const x = Math.max(pw / 2 + G.S, Math.min(G.W - pw / 2 - G.S, b[0] + nx * 6 * G.S)), y = Math.max(ph / 2 + G.S, Math.min(G.H - ph / 2 - G.S, b[1] + ny * 6 * G.S));
+    c.fillStyle = p >= G.MAX_POWER ? 'rgba(200, 30, 30, .85)' : 'rgba(0, 0, 0, .62)';
+    roundRect(c, x - pw / 2, y - ph / 2, pw, ph, ph / 2); c.fill();
+    c.fillStyle = '#fff'; c.font = `700 ${fs}px system-ui, sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText(text, x, y + fs * 0.04);
   }
 
   // ---------- playing back a putt ----------
@@ -276,24 +305,22 @@ export function createGolfView(root, { onShoot, onAim, onSettle, name = (p) => `
   }
 
   // ---------- putting ----------
-  function boardPoint(e) {
-    const r = canvas.getBoundingClientRect();
-    return [((e.clientX - r.left) / r.width) * G.W, ((e.clientY - r.top) / r.height) * G.H];
-  }
   function tellAim() { onAim?.({ n: shown, a: Math.round(aimA * 1e4) / 1e4, p: Math.round(power) }); }
   canvas.addEventListener('pointerdown', (e) => {
     if (!canShoot()) return;
-    drag = { id: e.pointerId, from: boardPoint(e) };
+    drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
     keyAim = false; power = 0;
     try { canvas.setPointerCapture(e.pointerId); } catch { /* gone */ }
     e.preventDefault();
   });
   canvas.addEventListener('pointermove', (e) => {
     if (!drag || e.pointerId !== drag.id) return;
-    const [x, y] = boardPoint(e), dx = drag.from[0] - x, dy = drag.from[1] - y;
-    const d = Math.hypot(dx, dy);
-    power = Math.min(G.MAX_POWER, (d / (G.H * PULL_FULL)) * G.MAX_POWER);
-    if (d > 0.5 * G.S) aimA = Math.atan2(dy, dx);
+    // In screen pixels: the course is drawn at its own shape, so a direction on screen is one on the course
+    const dx = drag.x - e.clientX, dy = drag.y - e.clientY, d = Math.hypot(dx, dy);
+    const vv = window.visualViewport, w = vv ? vv.width + vv.offsetLeft : innerWidth, h = vv ? vv.height + vv.offsetTop : innerHeight;
+    const full = canvas.getBoundingClientRect().height * PULL_FULL;
+    power = powerFor(d, full, d ? roomToEdge(drag.x, drag.y, -dx / d, -dy / d, w, h) : full);
+    if (d > 3) aimA = Math.atan2(dy, dx);
     tellAim();
     draw();
   });
