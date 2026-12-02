@@ -9,7 +9,7 @@ export const KIND_LABEL = { flight: 'Flight', train: 'Train', bus: 'Bus', ferry:
 export const KIND_ICON = { flight: 'plane', train: 'train', bus: 'train', ferry: 'route', other: 'route' };
 // Minutes to be there before departure, unless the leg says otherwise
 export const BUFFER_DEFAULT = { flight: 120, train: 20, bus: 20, ferry: 30, other: 20 };
-// Until a stay has its own checkout time (the stay card ticket), every stay checks out at 10:00
+// A stay's own checkout time (TA-39, "Checkout by" on the stay), or 10:00 when it hasn't been set
 export const CHECKOUT_DEFAULT = '10:00';
 export const SOON_MIN = 60; // the card counts down for the last hour before leave-by
 const MIN = 60e3;

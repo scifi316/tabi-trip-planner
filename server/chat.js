@@ -9,7 +9,7 @@ const preview = (m) => (m.kind === 'photo' ? `📷 ${m.text || 'Photo'}` : m.kin
 // KLIPY's media hosts (GIFs are shown straight from KLIPY, as its terms require)
 export const isKlipyMedia = (u) => { try { const x = new URL(u); return x.protocol === 'https:' && /^static\d*\.klipy\.com$/.test(x.hostname); } catch { return false; } };
 
-export function createChat({ db, now = Date.now, nameOf, activeUsers, membersOf, subgroupName, sendToUsers, notifier, isReaction, viewersOf, log = () => {} }) {
+export function createChat({ db, now = Date.now, nameOf, activeUsers, membersOf, subgroupName, sendToUsers, notifier, isReaction, viewersOf, meetupCard = () => null, log = () => {} }) {
   const fail = (msg) => { throw Object.assign(new Error(msg), { expose: true }); };
 
   // ---- who can see what ----
@@ -39,6 +39,7 @@ export function createChat({ db, now = Date.now, nameOf, activeUsers, membersOf,
       media: r.kind === 'photo' ? { url: `/api/chat/f/${r.file}`, thumb: `/api/chat/f/${r.thumb}`, w: r.width, h: r.height, gif: r.mime === 'image/gif' }
         : r.kind === 'gif' ? { url: r.gif_url, mp4: r.gif_mp4 || null, w: r.width, h: r.height, title: r.text || '' } : null,
       reactions: reacts[r.id] || {},
+      ...(r.kind === 'meetup' ? { meetup: meetupCard(r.meetup_id) } : {}),
     };
   const outMany = (rows) => { const re = reactionsOf(rows.map((r) => r.id)); return rows.map((r) => rowOut(r, re)); };
   const getRow = (id) => db.prepare('SELECT * FROM chat_messages WHERE id = ?').get(+id);
@@ -131,6 +132,24 @@ export function createChat({ db, now = Date.now, nameOf, activeUsers, membersOf,
     }
   }
 
+  // A meet-up's card (TA-38): posted by whoever made it, with the meet-up's own notifications instead of
+  // the chat's. Older versions of the app show its text.
+  function postMeetup(user, chat, meetupId, text) {
+    if (!members(chat).length) return null;
+    const id = Number(db.prepare('INSERT INTO chat_messages(chat, user_id, kind, text, meetup_id, created_at) VALUES(?, ?, \'meetup\', ?, ?, ?)')
+      .run(chat, user.id, String(text).slice(0, 200), meetupId, now()).lastInsertRowid);
+    db.prepare('INSERT INTO chat_reads(user_id, chat, last_id) VALUES(?, ?, ?) ON CONFLICT(user_id, chat) DO UPDATE SET last_id = MAX(last_id, excluded.last_id)').run(user.id, chat, id);
+    const who = members(chat);
+    sendToUsers(who, { t: 'chat', m: outMany([getRow(id)])[0] });
+    sendChatList(who);
+    return id;
+  }
+  // Show a changed meet-up (new time, cancelled, over) on its card
+  function refresh(id) {
+    const r = getRow(id);
+    if (r && !r.deleted_at) sendToUsers(members(r.chat), { t: 'chat.update', m: outMany([r])[0] });
+  }
+
   function history(userId, chat, { before, after, limit = 50 } = {}) {
     if (!canSee(userId, chat)) fail('You’re not in that chat.');
     const lim = Math.min(Math.max(+limit || 50, 1), 100);
@@ -183,5 +202,5 @@ export function createChat({ db, now = Date.now, nameOf, activeUsers, membersOf,
   const mediaBytes = () => db.prepare('SELECT COALESCE(SUM(bytes), 0) n FROM chat_messages WHERE deleted_at IS NULL').get().n;
   const stats = () => db.prepare('SELECT COUNT(*) n, SUM(kind = \'photo\') photos, SUM(kind = \'gif\') gifs, COUNT(DISTINCT chat) chats FROM chat_messages WHERE deleted_at IS NULL').get();
 
-  return { members, canSee, chatName, listFor, sendChatList, post, history, remove, react, markRead, canSeeFile, mediaBytes, stats, findMentions };
+  return { members, canSee, chatName, listFor, sendChatList, post, postMeetup, refresh, history, remove, react, markRead, canSeeFile, mediaBytes, stats, findMentions };
 }

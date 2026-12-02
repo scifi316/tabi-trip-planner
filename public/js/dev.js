@@ -36,7 +36,7 @@ const maps = (lat, lng) => `https://www.google.com/maps/search/?api=1&query=${la
 const coord = (lat, lng) => lat == null ? '–' : `<a href="${maps(lat, lng)}" target="_blank" rel="noopener" class="mono">${(+lat).toFixed(5)}, ${(+lng).toFixed(5)}</a>`;
 const kv = (pairs) => `<dl class="kv">${pairs.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v}</dd>`).join('')}</dl>`;
 const RESULT = {
-  stored: ['good', 'Stored'], 'ignored-sharing-off': ['warn', 'Ignored: sharing is off in Tabi'],
+  stored: ['good', 'Stored'], 'ignored-sharing-off': ['warn', 'Ignored: sharing is off in Tabi'], 'ignored-bad-location': ['bad', 'Refused: location off the map'],
   'bad-token': ['bad', 'Wrong token'], 'unknown-user': ['bad', 'Unknown user ID'], 'no-credentials': ['bad', 'No credentials sent'],
 };
 const resultBadge = (r) => { const [cls, label] = RESULT[r] || (String(r).startsWith('ignored-') ? ['', `Ignored: ${String(r).slice(8)} message`] : ['', r]); return `<span class="badge ${cls}">${esc(label)}</span>`; };

@@ -5,12 +5,13 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
 import { WebSocketServer } from 'ws';
-import { resolveLink, extractUrls, myMapsId, fetchMyMapsKml, photonAddress, geocode } from './links.js';
+import { resolveLink, extractUrls, myMapsId, fetchMyMapsKml, photonAddress, photonAddressJa, geocode } from './links.js';
 import os from 'node:os';
 import { createAuth, parseCookies } from './auth.js';
 import { devPush, devRecent, devSubscribe, startedAt } from './devlog.js';
 import { cleanExpense, CURRENCIES } from './money.js';
 import { createNotifier, prefsOf, cleanPrefs, NOTIFY_KINDS } from './notify.js';
+import { createMeetups } from './meetups.js';
 import { readiness, summary as readySummary, cleanReport } from './ready.js';
 import { imageSize } from './images.js';
 import { createPusher } from './push.js';
@@ -174,7 +175,8 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
   };
   // ---- stays ----
   const listStays = () => db.prepare('SELECT * FROM stays WHERE deleted_at IS NULL ORDER BY COALESCE(start_day, \'0\'), created_at').all()
-    .map((s) => ({ id: s.id, name: s.name, address: s.address || '', lat: s.lat, lng: s.lng, startDay: s.start_day, endDay: s.end_day, notes: s.notes || '', by: s.created_by }));
+    .map((s) => ({ id: s.id, name: s.name, address: s.address || '', lat: s.lat, lng: s.lng, startDay: s.start_day, endDay: s.end_day, notes: s.notes || '', by: s.created_by,
+      nameJa: s.name_ja || '', addressJa: s.address_ja || '', phone: s.phone || '', checkinFrom: s.checkin_from || '', checkoutBy: s.checkout_by || '', accessNotes: s.access_notes || '' }));
   const broadcastStays = () => broadcast({ t: 'stays', stays: listStays() });
   // ---- travel legs (TA-37) ----
   const LEG_KINDS = ['flight', 'train', 'bus', 'ferry', 'other'];
@@ -342,7 +344,8 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
 
   function listLocations() {
     const out = {};
-    for (const r of db.prepare('SELECT l.* FROM locations l JOIN users u ON u.id = l.user_id WHERE u.share_location = 1').all()) {
+    // Only positions on the globe: a bad one stored before 1.8.18 must not reach anyone's map (TA-43)
+    for (const r of db.prepare('SELECT l.* FROM locations l JOIN users u ON u.id = l.user_id WHERE u.share_location = 1 AND l.lat BETWEEN -90 AND 90 AND l.lng BETWEEN -180 AND 180').all()) {
       out[r.user_id] = { lat: r.lat, lng: r.lng, acc: r.acc, heading: r.heading, speed: r.speed, batt: r.batt, ts: r.ts, source: r.source };
     }
     return out;
@@ -374,6 +377,7 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
       subgroups: listSubgroups(),
       stays: listStays(),
       legs: listLegs(),
+      meetups: meetups.listFor(me.id),
       chats: chat.listFor(me.id),
       expenses: db.prepare('SELECT * FROM expenses WHERE deleted_at IS NULL').all().map(expenseRow).filter((e) => canSeeExpense(me, e)),
       locations: listLocations(),
@@ -511,6 +515,45 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
   }
 
   const validName = (n) => { n = String(n || '').trim(); return n.length >= 1 && n.length <= 24 ? n : null; };
+
+  // ---------- weather (TA-40) ----------
+  const weatherCache = new Map(); // "lat,lng|tz" -> { fetchedAt, days, hours }
+  const weatherWaits = new Map(); // one request at a time per place
+  const WEATHER_TTL = +(env.WEATHER_TTL_MS || 3600e3);
+  async function weatherFor(key, lat, lng, tz) {
+    const k = `${key}|${tz}`;
+    const hit = weatherCache.get(k);
+    if (hit && now() - hit.fetchedAt < WEATHER_TTL) return hit;
+    if (weatherWaits.has(k)) return weatherWaits.get(k);
+    const job = (async () => {
+      try {
+        const q = `latitude=${lat}&longitude=${lng}&timezone=${encodeURIComponent(tz)}&forecast_days=16`
+          + '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,snowfall_sum'
+          + '&hourly=temperature_2m,precipitation_probability,weather_code';
+        const r = await fetch(`https://api.open-meteo.com/v1/forecast?${q}`, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(8000) });
+        if (!r.ok) throw new Error(`Open-Meteo ${r.status}`);
+        const j = await r.json();
+        const d = j.daily || {}, h = j.hourly || {};
+        const days = {}, hours = {};
+        (d.time || []).forEach((day, i) => {
+          days[day] = { code: d.weather_code?.[i] ?? null, max: d.temperature_2m_max?.[i] ?? null, min: d.temperature_2m_min?.[i] ?? null,
+            rain: d.precipitation_probability_max?.[i] ?? null, snow: d.snowfall_sum?.[i] ?? null };
+        });
+        (h.time || []).forEach((t, i) => {
+          const day = t.slice(0, 10), hr = +t.slice(11, 13);
+          (hours[day] ||= []).push([hr, h.temperature_2m?.[i] ?? null, h.weather_code?.[i] ?? null, h.precipitation_probability?.[i] ?? null]);
+        });
+        const fresh = { fetchedAt: now(), days, hours };
+        weatherCache.set(k, fresh);
+        if (weatherCache.size > 200) weatherCache.delete(weatherCache.keys().next().value);
+        return fresh;
+      } catch {
+        return hit || null; // the last forecast, with its time, beats none
+      } finally { weatherWaits.delete(k); }
+    })();
+    weatherWaits.set(k, job);
+    return job;
+  }
 
   async function photon(pathAndQuery) {
     const key = 'p:' + pathAndQuery;
@@ -786,7 +829,8 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
           return send(res, 401, { error: 'Bad OwnTracks credentials' }, { 'WWW-Authenticate': 'Basic realm="tabi"' });
         }
         const b = await readBody(req);
-        const result = b._type !== 'location' ? `ignored-${b._type || 'unknown'}` : !u.share_location ? 'ignored-sharing-off' : 'stored';
+        const result = b._type !== 'location' ? `ignored-${b._type || 'unknown'}` : !u.share_location ? 'ignored-sharing-off'
+          : !onEarth(b.lat == null ? NaN : +b.lat, b.lon == null ? NaN : +b.lon) ? 'ignored-bad-location' : 'stored';
         devPush('owntracks', {
           user: u.name, userId: u.id, result, type: b._type, lat: b.lat, lon: b.lon, acc: b.acc, batt: b.batt, vel: b.vel, conn: b.conn,
           trigger: b.t, tst: b.tst ? b.tst * 1000 : null, device: String(req.headers['x-limit-d'] || b.tid || ''), ip: clientIp(req), ua: String(req.headers['user-agent'] || '').slice(0, 80),
@@ -915,6 +959,41 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
 
       // An address (or a map link) to a spot on the map, for stays. Japanese addresses with building
       // numbers often aren't in OpenStreetMap, so we retry with less detail and say it's approximate.
+      // Weather for the trip's days (TA-40): Open-Meteo's free forecast, 16 days, through the Tabi server so
+      // each phone doesn't call it. At most one request per place an hour; if Open-Meteo can't be reached, the
+      // last forecast is returned with its time. Places are rounded to about 1 km. Temperatures in °C.
+      if (p === '/api/weather' && req.method === 'GET') {
+        const tz = /^[A-Za-z_]+(\/[A-Za-z_+\-]+){1,2}$/.test(url.searchParams.get('tz') || '') ? url.searchParams.get('tz') : 'Asia/Tokyo';
+        const pts = String(url.searchParams.get('at') || '').split(';').slice(0, 12).map((x) => x.split(',').map(Number))
+          .filter(([la, ln]) => Number.isFinite(la) && Number.isFinite(ln) && Math.abs(la) <= 90 && Math.abs(ln) <= 180)
+          .map(([la, ln]) => [Math.round(la * 100) / 100, Math.round(ln * 100) / 100]);
+        const out = [];
+        for (const [la, ln] of pts) {
+          const key = `${la.toFixed(2)},${ln.toFixed(2)}`;
+          const w = await weatherFor(key, la, ln, tz);
+          if (w) out.push({ key, ...w });
+        }
+        return send(res, 200, { points: out });
+      }
+
+      // The Japanese address of a spot, from the map in its local language, for the stay card (TA-39).
+      // A suggestion: people can correct it. Empty when the map doesn't know it or can't be reached.
+      if (p === '/api/address-ja' && req.method === 'GET') {
+        const lat = +url.searchParams.get('lat'), lng = +url.searchParams.get('lng');
+        if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return send(res, 400, { error: 'Bad location' });
+        const key = `ja:${lat.toFixed(5)},${lng.toFixed(5)}`;
+        let hit = cache.get(key);
+        if (!hit) {
+          try {
+            const r = await fetch(`https://photon.komoot.io/reverse?lang=default&lat=${lat}&lon=${lng}`, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(6000) });
+            const f = r.ok ? (await r.json()).features?.[0] : null;
+            hit = { name: f?.properties?.name || '', address: f ? photonAddressJa(f.properties) : '' };
+            if (f) cache.set(key, hit);
+          } catch { hit = { name: '', address: '' }; }
+        }
+        return send(res, 200, hit);
+      }
+
       if (p === '/api/address' && req.method === 'GET') {
         const q = String(url.searchParams.get('q') || '').trim().slice(0, 200);
         if (!q) return send(res, 200, { results: [] });
@@ -945,6 +1024,19 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
 
       if (p === '/api/resolve' && req.method === 'POST') {
         const b = await readBody(req);
+        // Line by line (file import, TA-45): exactly one result per line, in order, each line looked up as the
+        // link it contains or else as an address or name. Mixing links and addresses can't shift results.
+        if (Array.isArray(b.lines)) {
+          const results = [];
+          for (const raw of b.lines.slice(0, 50)) {
+            const line = String(raw ?? '').trim().slice(0, 2000);
+            const link = extractUrls(line)[0];
+            if (!line) { results.push({ input: line, ok: false }); continue; }
+            if (link && myMapsId(link)) { results.push({ input: line, url: link, myMaps: myMapsId(link), ok: false }); continue; }
+            results.push({ input: line, ...(await resolveLink(link || line, cache)) });
+          }
+          return send(res, 200, { results });
+        }
         const text = String(b.text || '');
         const urls = extractUrls(text);
         const items = urls.length ? urls : text.split(/\n+/).map((s) => s.trim()).filter(Boolean).slice(0, 50);
@@ -1314,12 +1406,22 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
     sendToUsers: (ids, msg) => { const set = new Set(ids); const data = JSON.stringify(msg); for (const c of clients) if (set.has(c.user.id)) sendTo(c, data); },
     viewersOf: (ch) => new Set([...clients].filter((c) => c.visible !== false && c.chatOpen === ch).map((c) => c.user.id)),
     notifier: { notify: (...a) => notifier.notify(...a) }, isReaction: (e) => isReaction(e),
+    meetupCard: (id) => (id ? meetups.card(id) : null),
   });
   const notifier = createNotifier({ db, deliver: (userId, item, unread) => {
     let onScreen = false;
     for (const c of clients) if (c.user.id === userId) { sendTo(c, { t: 'notif', item, unread }); if (c.visible !== false) onScreen = true; }
     if (!onScreen) pushNotification(userId, item, unread);
   } });
+  // Meet-up pins (TA-38). Nobody is notified about a meet-up whose banner they have on screen.
+  const meetups = createMeetups({
+    db, now, tz: () => getTrip().timezone || 'Asia/Tokyo', activeUsers: () => activeUsers(), membersOf: (gid) => membersOf(gid),
+    groupName: (gid) => db.prepare('SELECT name FROM subgroups WHERE id = ?').get(gid)?.name || null,
+    sendToUsers: (ids, msg) => { const set = new Set(ids); const data = JSON.stringify(msg); for (const c of clients) if (set.has(c.user.id)) sendTo(c, data); },
+    viewersOf: (id) => new Set([...clients].filter((c) => c.visible !== false && c.meetView?.has(id)).map((c) => c.user.id)),
+    locations: () => listLocations(), chat, nameOf: (id) => nameOf(id), notifier: { notify: (...a) => notifier.notify(...a) },
+    log: (op, data) => devPush('op', { user: '-', op, ok: true, ...data }),
+  });
   const notifyUnread = (userId) => { const n = notifier.unread(userId); for (const c of clients) if (c.user.id === userId) sendTo(c, { t: 'notif.unread', unread: n }); };
 
   function sendTo(c, msg) { if (c.ws.readyState === 1) c.ws.send(typeof msg === 'string' ? msg : JSON.stringify(msg)); }
@@ -1327,6 +1429,7 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
     const data = JSON.stringify(msg);
     for (const c of clients) sendTo(c, data);
     if (msg.t === 'users' || msg.t === 'loc') readyChanged(); // sharing, photos, people joining or leaving, new locations
+    if (msg.t === 'users') meetups.audienceChanged(); // someone left: they drop out of meet-ups
   }
   const broadcastPresence = () => broadcast({ t: 'presence', online: onlineIds() });
 
@@ -1348,7 +1451,7 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
     for (const c of clients) sendTo(c, e && canSeeExpense(c.user, e) ? { t: 'expense', expense: e } : { t: 'expense.del', id });
   }
   // Subgroups changing changes who's in which chat
-  const broadcastGroups = () => { broadcast({ t: 'subgroups', subgroups: listSubgroups() }); chat.sendChatList(onlineIds()); };
+  const broadcastGroups = () => { broadcast({ t: 'subgroups', subgroups: listSubgroups() }); chat.sendChatList(onlineIds()); meetups.audienceChanged(); };
   function refreshClientsOf(userId) {
     const u = db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
     for (const c of clients) if (c.user.id === userId && u) { c.user = u; sendTo(c, snapshot(u)); }
@@ -1377,6 +1480,7 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
         // Signed out since this socket opened (password changed, signed out elsewhere, expired): it can't act any more (TA-42)
         if (!auth.alive(client.sessionHash)) { sendTo(client, { t: 'kicked' }); return ws.close(); }
         if (msg.t === 'vis') { client.visible = !!msg.v; return; } // is the app on screen? (decides push vs. in-app only)
+        if (msg.t === 'meetview') { client.meetView = new Set((Array.isArray(msg.ids) ? msg.ids : []).slice(0, 10).map(String)); return; } // meet-up banners on screen
         if (msg.t === 'chatview') { client.chatOpen = typeof msg.chat === 'string' ? msg.chat.slice(0, 80) : null; return; } // which chat is open (no notifications for it)
         if (msg.t === 'device') { // Ready for Japan: this phone's own checks (home screen, notifications, offline maps)
           const fresh = db.prepare('SELECT * FROM users WHERE id = ? AND removed_at IS NULL').get(client.user.id);
@@ -1437,6 +1541,8 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
   const upkeepTimer = setInterval(runUpkeep, STORAGE_EVERY);
   const reminderTimer = setInterval(() => { try { photoReminder(); } catch (e) { console.error(e); } }, +env.PHOTO_REMINDER_EVERY_MS || 5 * 60e3);
   const readyTimerAll = setInterval(readyChanged, 5 * 60e3);
+  const meetupTimer = setInterval(() => { try { meetups.tick(); } catch (e) { console.error('[meetups]', e); } }, +env.MEETUP_TICK_MS || 20e3);
+  meetupTimer.unref();
   readyTimerAll.unref();
   purge.unref();
 
@@ -1490,16 +1596,24 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
     if (next) { db.prepare('UPDATE places SET status = ?, updated_at = ? WHERE id = ?').run(next, now(), placeId); return next; }
   }
 
+  // A position on the globe. One that isn't (a GPS glitch, a misconfigured OwnTracks, or on purpose) would
+  // break every phone's map, so it's refused (TA-43).
+  const onEarth = (lat, lng) => Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
   function updateLocation(user, l, source) {
-    const lat = +l.lat, lng = +l.lng;
-    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+    const lat = l.lat == null || l.lat === '' ? NaN : +l.lat, lng = l.lng == null || l.lng === '' ? NaN : +l.lng;
+    if (!onEarth(lat, lng)) {
+      devPush('loc', { userId: user.id, user: user.name, source, rejected: true, lat: l.lat, lng: l.lng, at: now() });
+      return false;
+    }
     const n = (v) => (v == null || v === '' || !Number.isFinite(+v) ? null : +v);
     const loc = { lat, lng, acc: n(l.acc), heading: n(l.heading), speed: n(l.speed), batt: n(l.batt) == null ? null : Math.round(n(l.batt)), ts: Math.min(+l.ts || now(), now()), source };
     db.prepare(`INSERT INTO locations(user_id, lat, lng, acc, heading, speed, batt, ts, source) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(user_id) DO UPDATE SET lat=excluded.lat, lng=excluded.lng, acc=excluded.acc, heading=excluded.heading, speed=excluded.speed,
       batt=COALESCE(excluded.batt, locations.batt), ts=excluded.ts, source=excluded.source`).run(user.id, loc.lat, loc.lng, loc.acc, loc.heading, loc.speed, loc.batt, loc.ts, source);
     broadcast({ t: 'loc', userId: user.id, loc });
+    try { meetups.onLocation(user.id); } catch (e) { console.error('[meetups]', e); } // arrived at a meet-up?
     devPush('loc', { userId: user.id, user: user.name, source, lat: loc.lat, lng: loc.lng, acc: loc.acc, batt: loc.batt, speed: loc.speed, at: loc.ts, lagMs: Date.now() - loc.ts });
+    return true;
   }
 
   // ---------- notification wording ----------
@@ -2088,13 +2202,25 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
         const start = s.startDay || null, end = s.endDay || s.startDay || null;
         if (!isDay(start) || !isDay(end)) fail('Dates must look like 2026-03-14');
         if (start && end && end < start) fail('The last night has to be on or after the first.');
+        // For taxis and check-in (TA-39). A phone that's an older version doesn't send these: keep what's there.
+        const hhmm = (v, what) => { const t = String(v ?? '').trim(); if (!t) return null; if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(t)) fail(`${what} must be a time like 15:00.`); return t; };
+        const has = (k) => Object.prototype.hasOwnProperty.call(s, k);
         const prev = db.prepare('SELECT * FROM stays WHERE id = ? AND deleted_at IS NULL').get(s.id);
-        if (prev) db.prepare('UPDATE stays SET name = ?, address = ?, lat = ?, lng = ?, start_day = ?, end_day = ?, notes = ?, updated_at = ? WHERE id = ?')
-          .run(name, str(s.address, 200), lat, lng, start, end, str(s.notes, 400), now(), s.id);
+        const extra = {
+          name_ja: has('nameJa') ? str(s.nameJa, 80) : prev?.name_ja ?? null,
+          address_ja: has('addressJa') ? str(s.addressJa, 200) : prev?.address_ja ?? null,
+          phone: has('phone') ? (String(s.phone || '').replace(/[^\d+()\- ]/g, '').trim().slice(0, 30) || null) : prev?.phone ?? null,
+          checkin_from: has('checkinFrom') ? hhmm(s.checkinFrom, 'Check-in') : prev?.checkin_from ?? null,
+          checkout_by: has('checkoutBy') ? hhmm(s.checkoutBy, 'Checkout') : prev?.checkout_by ?? null,
+          access_notes: has('accessNotes') ? str(s.accessNotes, 400) : prev?.access_notes ?? null,
+        };
+        const ex = Object.values(extra);
+        if (prev) db.prepare('UPDATE stays SET name = ?, address = ?, lat = ?, lng = ?, start_day = ?, end_day = ?, notes = ?, name_ja = ?, address_ja = ?, phone = ?, checkin_from = ?, checkout_by = ?, access_notes = ?, updated_at = ? WHERE id = ?')
+          .run(name, str(s.address, 200), lat, lng, start, end, str(s.notes, 400), ...ex, now(), s.id);
         else {
           if (db.prepare('SELECT COUNT(*) n FROM stays WHERE deleted_at IS NULL').get().n >= 30) fail('That’s a lot of stays. Remove an old one first.');
-          db.prepare('INSERT INTO stays(id, name, address, lat, lng, start_day, end_day, notes, created_by, created_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-            .run(s.id, name, str(s.address, 200), lat, lng, start, end, str(s.notes, 400), user.id, now());
+          db.prepare('INSERT INTO stays(id, name, address, lat, lng, start_day, end_day, notes, name_ja, address_ja, phone, checkin_from, checkout_by, access_notes, created_by, created_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+            .run(s.id, name, str(s.address, 200), lat, lng, start, end, str(s.notes, 400), ...ex, user.id, now());
         }
         broadcastStays();
         const when = start ? ` (${start === end ? start : `${start} to ${end}`})` : '';
@@ -2167,6 +2293,9 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
         logActivity(user.id, `${user.name} removed ${LEG_KIND_WORD[prev.kind] || 'a journey'}, ${prev.from_name} to ${prev.to_name} on ${prev.depart_day}`);
         return { ok: true };
       }
+      case 'meetup.save': return meetups.save(user, d.meetup || {});
+      case 'meetup.answer': return meetups.answer(user, d);
+      case 'meetup.cancel': return meetups.cancel(user, String(d.id || ''));
       case 'photo.like': {
         const row = db.prepare('SELECT id FROM daily_photos WHERE id = ? AND deleted_at IS NULL').get(+d.id);
         if (!row) fail('That photo is gone.');
@@ -2290,7 +2419,8 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
   return {
     server,
     userCount,
-    close() { for (const c of clients) c.ws.terminate(); clearInterval(heartbeat); clearInterval(purge); clearInterval(reminderTimer); clearInterval(readyTimerAll); clearTimeout(readyTimer); clearTimeout(upkeepFirst); clearInterval(upkeepTimer); blobs.flushReads?.(); return new Promise((r) => server.close(r)); },
+    close() { for (const c of clients) c.ws.terminate(); clearInterval(heartbeat); clearInterval(purge); clearInterval(reminderTimer); clearInterval(readyTimerAll); clearInterval(meetupTimer); clearTimeout(readyTimer); clearTimeout(upkeepFirst); clearInterval(upkeepTimer); blobs.flushReads?.(); return new Promise((r) => server.close(r)); },
     photoReminder, // for tests
+    meetupTick: () => meetups.tick(), // for tests
   };
 }

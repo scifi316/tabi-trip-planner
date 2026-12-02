@@ -2,9 +2,68 @@
   "about": "What's new in Tabi, newest first. Every release that changes package.json's version adds an entry here in the same pull request (test/changelog.test.mjs checks). Write changes for the people using the app, one short sentence each.",
   "releases": [
     {
+      "version": "1.8.21",
+      "date": "2026-12-01",
+      "tag": "Pre 1.9",
+      "tickets": [
+        "TA-38"
+      ],
+      "changes": [
+        "Meet-ups: press and hold the map, or open a place, stay or friend, and choose Meet here. Pick a time and who it's for.",
+        "Everyone in it gets a pin, a banner with the countdown and distance, and a card in their chat.",
+        "Answer On my way, Running late (+5, +10, +15 or a time) or Can't make it. Everyone sees it at once, with Directions from the banner.",
+        "You're marked as here when your shared location reaches the spot. The pin clears when everyone's there, an hour after, or when cancelled.",
+        "Meet-ups have their own switch in Settings: a new one, a change, 15 minutes before, and anyone running late."
+      ]
+    },
+    {
+      "version": "1.8.20",
+      "date": "2026-12-01",
+      "tag": "Pre 1.9",
+      "tickets": [
+        "TA-40"
+      ],
+      "changes": [
+        "Weather for each trip day, on the map's day strip and at the top of the day in the itinerary: high, low, and the chance of rain or snow.",
+        "It's for where you're sleeping that night, or the day's first stop. Tap it for the forecast hour by hour.",
+        "It shows about 16 days ahead, and still shows offline with when it was updated. Weather data by Open-Meteo.com."
+      ]
+    },
+    {
+      "version": "1.8.19",
+      "date": "2026-12-01",
+      "tag": "Pre 1.9",
+      "tickets": [
+        "TA-39"
+      ],
+      "changes": [
+        "Show the driver: tap the taxi button by Home, or on a stay, for its Japanese address in large type, its phone and a small map. Works offline.",
+        "Stays can have their address and name in Japanese. When you find a stay on the map, Tabi suggests the Japanese address for you to check.",
+        "Stays have a phone number, check-in and checkout times, and a place for the door code and Wi-Fi.",
+        "The stay card says when you can check in, and on the last morning when to check out. The leave-by card uses that checkout time."
+      ]
+    },
+    {
+      "version": "1.8.18",
+      "date": "2026-11-30",
+      "tag": "Pre 1.9",
+      "tickets": [
+        "TA-43",
+        "TA-44",
+        "TA-45"
+      ],
+      "changes": [
+        "A location off the map, from a GPS glitch or a misconfigured OwnTracks, is no longer saved, so it can't break everyone's map. Settings shows it as a bad location.",
+        "An expense split can't have a share below zero, so nobody's balance can be skewed.",
+        "Importing a file with both links and address-only rows puts every place where it belongs."
+      ]
+    },
+    {
       "version": "1.8.16",
       "date": "2026-12-01",
-      "tickets": ["TA-42"],
+      "tickets": [
+        "TA-42"
+      ],
       "changes": [
         "Changing your password now signs your other phones and computers out straight away. Before, one already open stayed connected until it reconnected.",
         "Signing out ends that device's connection straight away too."
@@ -13,7 +72,9 @@
     {
       "version": "1.8.15",
       "date": "2026-11-30",
-      "tickets": ["TA-41"],
+      "tickets": [
+        "TA-41"
+      ],
       "changes": [
         "Fixed a problem where one person's bubble on the map, or their picture in Settings, could cover the whole screen for everyone.",
         "Anyone it already affected gets a normal colour when the server updates, including people who have left the trip."
@@ -23,7 +84,9 @@
       "version": "1.8.14",
       "date": "2026-11-29",
       "tag": "Pre 1.9",
-      "tickets": ["TA-37"],
+      "tickets": [
+        "TA-37"
+      ],
       "changes": [
         "Add the trip's flights and trains, with who's going, from Stays and travel in Settings.",
         "On a travel day, a card at the top of the map says when to leave your stay, or when to be at the airport if you've checked out.",
@@ -35,7 +98,9 @@
     {
       "version": "1.8.13",
       "date": "2026-11-27",
-      "tickets": ["TA-36"],
+      "tickets": [
+        "TA-36"
+      ],
       "changes": [
         "New Ready for Japan card at the top of Settings: it ticks off what this phone needs for the trip, with a button that sets up each thing.",
         "It checks the home screen app, lock-screen notifications, location sharing and your recovery code. A profile photo and offline maps are optional.",
@@ -46,7 +111,9 @@
     {
       "version": "1.8.12",
       "date": "2026-11-24",
-      "tickets": ["TA-20"],
+      "tickets": [
+        "TA-20"
+      ],
       "changes": [
         "You now show on the map as your profile photo, or your initials when you don't have one, inside a blue ring so you never look like a friend.",
         "Changing or removing your profile photo updates your place on the map straight away.",
@@ -57,7 +124,9 @@
       "version": "1.8.11",
       "date": "2026-11-23",
       "tag": "Pre 1.9",
-      "tickets": ["TA-19"],
+      "tickets": [
+        "TA-19"
+      ],
       "changes": [
         "The navigation bar at the bottom now stays on screen all the time, like in Google Maps, and can no longer be hidden.",
         "Place cards and the day card sit just above the bar instead of covering it.",
@@ -69,7 +138,10 @@
     {
       "version": "1.8.10",
       "date": "2026-11-20",
-      "tickets": ["TA-9", "TA-10"],
+      "tickets": [
+        "TA-9",
+        "TA-10"
+      ],
       "changes": [
         "On small phones, the Show everyone on the map and Wave to everyone buttons in Friends are no longer cut off.",
         "The tabs in Add places scroll all the way to the last one instead of stopping cut off at the edge.",
@@ -81,7 +153,9 @@
     {
       "version": "1.8.9",
       "date": "2026-11-20",
-      "tickets": ["TA-7"],
+      "tickets": [
+        "TA-7"
+      ],
       "changes": [
         "Developer console: the Accounts section on the Overview no longer jumps or flickers when the Failover panel above it refreshes.",
         "Developer console: Accounts now keeps itself up to date, changing only the rows of people whose details changed."
@@ -90,7 +164,9 @@
     {
       "version": "1.8.8",
       "date": "2026-11-20",
-      "prs": [26],
+      "prs": [
+        26
+      ],
       "changes": [
         "Photos, chat pictures and receipts nobody has opened for a while move to cheaper long-term storage, and still open as before.",
         "Every file is checked against a second copy, so a lost or damaged one is fetched from the other store."
@@ -99,7 +175,9 @@
     {
       "version": "1.8.7",
       "date": "2026-11-20",
-      "tickets": ["TA-18"],
+      "tickets": [
+        "TA-18"
+      ],
       "changes": [
         "The All days button in the itinerary no longer gets cut off at the edge of the screen.",
         "Pull a place card down by its title as well as the little bar at the top.",
@@ -109,7 +187,9 @@
     {
       "version": "1.8.6",
       "date": "2026-11-20",
-      "tickets": ["TA-7"],
+      "tickets": [
+        "TA-7"
+      ],
       "changes": [
         "The developer console stays steady while live updates arrive: no more flicker, jumping, or text you've typed being cleared."
       ]
@@ -117,7 +197,9 @@
     {
       "version": "1.8.5",
       "date": "2026-11-20",
-      "tickets": ["TA-17"],
+      "tickets": [
+        "TA-17"
+      ],
       "changes": [
         "Tabi now tells you when it has been updated, with a link to what's new.",
         "Settings has a Changelog with the latest updates."
@@ -126,7 +208,9 @@
     {
       "version": "1.8.4",
       "date": "2026-11-20",
-      "prs": [33],
+      "prs": [
+        33
+      ],
       "changes": [
         "Pinch a picture or GIF in the group chat to open it full screen, then pinch, double-tap or drag to zoom.",
         "Tap a GIF in the chat to open it full screen."
@@ -135,8 +219,12 @@
     {
       "version": "1.8.3",
       "date": "2026-11-20",
-      "tickets": ["TA-15"],
-      "prs": [32],
+      "tickets": [
+        "TA-15"
+      ],
+      "prs": [
+        32
+      ],
       "changes": [
         "On phones, the app no longer zooms like a web page when you pinch or double-tap. The map still zooms.",
         "Pinch, double-tap and drag to zoom into trip photos and chat photos."
@@ -145,8 +233,12 @@
     {
       "version": "1.8.2",
       "date": "2026-11-20",
-      "tickets": ["TA-8"],
-      "prs": [30],
+      "tickets": [
+        "TA-8"
+      ],
+      "prs": [
+        30
+      ],
       "changes": [
         "Places on the map glide together when they group and spread out when they split, instead of popping."
       ]
@@ -154,8 +246,18 @@
     {
       "version": "1.8.1",
       "date": "2026-11-20",
-      "tickets": ["TA-4", "TA-11", "TA-13"],
-      "prs": [31, 15, 16, 28, 29],
+      "tickets": [
+        "TA-4",
+        "TA-11",
+        "TA-13"
+      ],
+      "prs": [
+        31,
+        15,
+        16,
+        28,
+        29
+      ],
       "changes": [
         "New Satellite view in the map layers menu, with aerial photos of Japan under the map's roads and labels.",
         "Buildings show in 3D in dark mode too.",

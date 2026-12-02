@@ -8,6 +8,7 @@ import { openImport } from './add.js';
 import { meButton } from './main.js';
 import { legLinesHtml, openLeg } from './legs.js';
 import { photosOn, canAddOn, openDayPhotos, openViewer, openAlbum } from './photos.js';
+import { weatherLine, bindWeather } from './weather.js';
 
 const root = () => document.getElementById('screen-itinerary');
 let day = 'all';     // 'all' | 'none' | YYYY-MM-DD
@@ -21,6 +22,8 @@ on('itin-day', (d) => { day = d || 'all'; filter = 'all'; render(); });
 on('itin-person', (id) => { person = +id; day = 'all'; filter = 'all'; who = 'all'; reordering = false; render(); });
 on('places', () => isShown() && render());
 on('photos', () => isShown() && render());
+on('weather', () => isShown() && render());
+on('stays', () => isShown() && render());
 on('stays', () => isShown() && render());
 on('legs', () => isShown() && render());
 on('trip', () => isShown() && render());
@@ -107,7 +110,7 @@ export function render() {
         <button class="chip" data-groups>Edit groups</button>
       </div>` : ''}
       ${filter === 'removed' ? `<p class="hint" style="margin:0 16px 12px">Places someone removed. Only admins see this list. Open one to bring it back or delete it for good.</p>` : ''}
-      ${day !== 'all' && day !== 'none' ? stayLineHtml(day) + legLinesHtml(day) + dayStripHtml(day) : ''}
+      ${day !== 'all' && day !== 'none' ? weatherLine(day) + stayLineHtml(day) + legLinesHtml(day) + dayStripHtml(day) : ''}
       <div data-list></div>
     </div>`;
 
@@ -188,6 +191,7 @@ function itemHtml(p, { stops, index, reorder, count }) {
 function bind(el) {
   el.querySelectorAll('[data-add]').forEach((b) => b.onclick = () => openImport());
   el.querySelector('[data-album]').onclick = () => openAlbum();
+  bindWeather(el);
   el.querySelector('[data-open-stay]')?.addEventListener('click', (e) => { const id = e.currentTarget.dataset.openStay; emit('go', 'map'); import('./stays.js').then((m) => m.openStay(id)); });
   el.querySelectorAll('[data-open-leg]').forEach((b) => b.onclick = () => { emit('go', 'map'); openLeg(b.dataset.openLeg); });
   el.querySelectorAll('[data-open-day-photos]').forEach((b) => b.onclick = () => openDayPhotos(b.dataset.openDayPhotos));

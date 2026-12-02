@@ -235,7 +235,7 @@ export function render() {
     <div class="about-row"><div class="grow"><div class="label">Tabi ${esc(state.config.version || '')}</div>
       <div class="help num">Build ${esc((document.querySelector('meta[name=tabi-build]')?.content || '').split('-').pop())}${state.config.server ? `, from ${esc(state.config.server)}` : ''}${state.config.build && state.config.build !== document.querySelector('meta[name=tabi-build]')?.content ? ' <b>(an update is waiting)</b>' : ''}</div></div>
       <button class="btn small" data-hard-reload data-tip="Clears Tabi’s offline copy of the app and loads the newest version. Your data, saved maps and sign-in stay.">Reload app</button></div>
-    <p class="faint" style="font-size:12px;margin:0 20px 10px">Map data © OpenStreetMap contributors, tiles by OpenFreeMap / OpenMapTiles, search by Photon. Directions open in Google Maps.</p>
+    <p class="faint" style="font-size:12px;margin:0 20px 10px">Map data © OpenStreetMap contributors, tiles by OpenFreeMap / OpenMapTiles, search by Photon, <a href="https://open-meteo.com/" target="_blank" rel="noopener">weather data by Open-Meteo.com</a>. Directions open in Google Maps.</p>
   </div>`;
 
   bind(el);

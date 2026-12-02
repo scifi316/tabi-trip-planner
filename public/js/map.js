@@ -1,12 +1,13 @@
 // Map screen: MapLibre map, place + friend markers, search, controls, and the day "line strip".
 import * as maplibregl from '/vendor/maplibre-gl/maplibre-gl.mjs';
-import { state, on, emit, api, userById, groupById, groupsOn, myGroupOn, dayStops, defaultDay, tripDays, effectiveStatus, today } from './store.js';
+import { state, on, emit, api, userById, groupById, groupsOn, myGroupOn, dayStops, defaultDay, tripDays, effectiveStatus, today, validLoc } from './store.js';
 import { openGroups, groupWhere } from './groups.js';
 import { openFriends, openFriend } from './friends.js';
 import { emojiHtml } from './emoji.js';
 import { dayPhotoButton, bindDayPhotoButtons } from './photos.js';
+import { weatherChip, bindWeather } from './weather.js';
 import { dressStyle, satelliteOn, setSatellite } from './basemap.js';
-import { openStay, openStays, openStayEditor, stayFor, stayTonight } from './stays.js';
+import { openStay, openStays, openStayEditor, stayFor, stayTonight, openDriverCard } from './stays.js';
 import { $, esc, icon, avatar, initials, cssColor, STATUS, fmtDay, ago, debounce, toast, closePeekSheets, openSheet } from './ui.js';
 import { meMarkerKey, meMarkerHtml, meMarkerLabel, meChipAvatar } from './memarker.js';
 import { openPlace, selectedPlaceId } from './place.js';
@@ -14,6 +15,8 @@ import { openAddOne, openImport } from './add.js';
 import { myPosition, locateOnce, setFollowGps } from './location.js';
 import { planMotion } from './cluster-motion.js';
 import { initLeaveCard } from './legs.js';
+import { initMeetCard, openMeetup, meetupById } from './meetups.js';
+import { clock } from './leaveby.js';
 
 let map;
 let styleUrl = null;
@@ -107,8 +110,16 @@ export function initMap() {
   setupSearch();
   setupControls();
   initLeaveCard(); // on a travel day: when to leave for the next flight or train
+  initMeetCard();  // a meet-up I'm in: where, when, who's coming (TA-38)
+  on('meetups', renderMeetups);
+  on('trip', renderMeetups);
+  on('focus-meetup', (id) => {
+    const m = meetupById(id);
+    if (m) { stopFollow(); map.flyTo({ center: [m.lng, m.lat], zoom: Math.max(map.getZoom(), 16), padding: padding(), duration: 800 }); }
+  });
 
   on('places', () => { renderPlaces(); renderStrip(); });
+  on('weather', () => renderStrip());
   on('photos', () => renderStrip());
   on('stays', () => { renderStays(); renderFriends(); });
   on('focus-stay', (id) => {
@@ -171,11 +182,11 @@ export function initMap() {
   let firstFit = true;
   on('state', () => {
     if (!stripDay) stripDay = defaultDay();
-    renderStrip(); renderPlaces(); renderFriends(); renderStays(); renderMe();
+    renderStrip(); renderPlaces(); renderFriends(); renderStays(); renderMe(); renderMeetups();
     if (firstFit) { firstFit = false; fitAll({ animate: false }); }
   });
   stripDay = defaultDay();
-  renderStrip(); renderPlaces(); renderFriends(); renderStays();
+  renderStrip(); renderPlaces(); renderFriends(); renderStays(); renderMeetups();
   if (state.places.size) { firstFit = false; map.once('load', () => fitAll({ animate: false })); }
   setInterval(renderFriends, 30000);
   return map;
@@ -236,6 +247,31 @@ function renderStays() {
     m.el.innerHTML = `<div class="stay-pin">${icon('home')}</div><div class="label">${s === home ? '<b>Home</b> ' : ''}${esc(s.name)}</div>`;
   }
   for (const [id, m] of stayMarkers) if (!seen.has(id)) { m.marker.remove(); stayMarkers.delete(id); }
+}
+
+// ---------- meet-up pins (TA-38): their own markers, so they're never folded into a cluster ----------
+const meetMarkers = new Map();
+function renderMeetups() {
+  if (!map) return;
+  const tz = state.trip?.timezone || 'Asia/Tokyo';
+  const seen = new Set();
+  for (const m of state.meetups || []) {
+    if (m.at <= Date.now() - 3600e3) continue;
+    seen.add(m.id);
+    let mk = meetMarkers.get(m.id);
+    if (!mk) {
+      const el = document.createElement('button');
+      el.className = 'meet-marker';
+      el.addEventListener('click', (e) => { e.stopPropagation(); openMeetup(m.id); });
+      mk = { el, marker: new maplibregl.Marker({ element: el, anchor: 'bottom' }).setLngLat([m.lng, m.lat]).addTo(map) };
+      meetMarkers.set(m.id, mk);
+    }
+    mk.marker.setLngLat([m.lng, m.lat]);
+    const t = clock(m.at, tz);
+    mk.el.setAttribute('aria-label', `Meet-up: ${m.name} at ${t}`);
+    mk.el.innerHTML = `<span class="meet-pin">${icon('flag')}</span><span class="label"><b class="num">${esc(t)}</b> ${esc(m.name)}</span>`;
+  }
+  for (const [id, mk] of meetMarkers) if (!seen.has(id)) { mk.marker.remove(); meetMarkers.delete(id); }
 }
 
 // Pick a spot by moving the map under a cross (setting a stay on the map).
@@ -574,6 +610,8 @@ function renderFriends() {
   chips.push(home
     ? `<button class="friend-chip home-chip" data-home aria-label="${tonight ? 'Home' : 'Next stay'}: ${esc(home.name)}" data-tip="${tonight ? 'Where we’re staying tonight' : 'Where we’re staying next'}: ${esc(home.name)}">${icon('home', 'small')}<span>${tonight ? 'Home' : 'Next stay'}</span></button>`
     : `<button class="friend-chip home-chip add" data-home-add data-tip="Add where you’re staying (hotel, Airbnb…) so everyone can find it">${icon('home', 'small')}<span>Add stay</span></button>`);
+  // Show the driver (TA-39): one tap from the map to the stay's address in Japanese, large
+  if (home) chips.push(`<button class="friend-chip driver-chip" data-driver aria-label="Show a taxi driver the address of ${esc(home.name)}" data-tip="Show a taxi driver the address">${icon('taxi', 'small')}</button>`);
   if (others.length) chips.push(`<button class="friend-chip friends-btn" data-friends aria-label="Friends: ${liveCount} sharing live" data-tip="Friends: where everyone is, their plans, and money between you">${icon('users', 'small')}<span>Friends</span>${liveCount ? `<span class="age num">${liveCount} live</span>` : ''}</button>`);
   for (const g of dayGroups) {
     chips.push(`<button class="friend-chip group-chip" data-group="${g.id}" style="--g:${esc(g.color)}" aria-pressed="${currentGroup() === g.id}"><span class="group-dot"></span><span>${esc(g.name)}</span><span class="age num">${g.memberIds.length}</span></button>`);
@@ -581,6 +619,7 @@ function renderFriends() {
   for (const [uid, loc] of Object.entries(state.locations)) {
     const u = userById(uid);
     if (!u || u.id === state.me?.id) continue;
+    if (!validLoc(loc)) continue; // one position off the globe can't stop the others drawing (TA-43)
     seen.add(u.id);
     const stale = Date.now() - loc.ts > 15 * 60e3;
     let fm = friendMarkers.get(u.id);
@@ -602,6 +641,7 @@ function renderFriends() {
   row.innerHTML = chips.join('');
   row.querySelector('[data-groups]').onclick = () => openGroups();
   row.querySelector('[data-home]')?.addEventListener('click', () => openStay(home.id));
+  row.querySelector('[data-driver]')?.addEventListener('click', () => openDriverCard(home.id));
   row.querySelector('[data-home-add]')?.addEventListener('click', () => openStayEditor());
   row.querySelector('[data-friends]')?.addEventListener('click', () => openFriends());
   row.querySelectorAll('[data-group]').forEach((b) => b.onclick = () => emit('focus-group', b.dataset.group));
@@ -751,8 +791,9 @@ export function renderStrip() {
   const nextIdx = stops.findIndex((s) => s.state === 'todo');
   const dayNo = days.indexOf(stripDay) + 1;
   const label = stripDay === t ? 'Today' : fmtDay(stripDay, { weekday: 'short', day: 'numeric', month: 'short' });
+  const wxChip = weatherChip(stripDay);
   const leftText = !stops.length ? '' : stripDay < t ? (left ? `<b>${left}</b> missed` : 'Day done')
-    : left === 0 ? 'All done' : `<b class="num">${left}</b> ${left === 1 ? 'stop' : 'stops'} left`;
+    : left === 0 ? 'All done' : `<b class="num">${left}</b> ${dayGroups.length && wxChip ? '' : left === 1 ? 'stop ' : 'stops '}left`; // short when the weather and the group share the strip
 
   // progress: line coloured through the last visited/skipped stop before the next one
   let lastDone = -1;
@@ -764,6 +805,7 @@ export function renderStrip() {
       <button class="strip-day" data-itin aria-label="Open this day in the itinerary"><b>${esc(label)}</b><span>${dayGroups.length ? `Day ${dayNo}` : `Day ${dayNo} of ${days.length}`}</span></button>
       ${dayGroups.length ? `<button class="strip-group" data-pick-group style="--g:${esc(grp?.color || 'var(--ink-3)')}" aria-label="Whose stops to show">${grp ? esc(grp.name) : 'Everyone'}</button>` : ''}
       <span class="strip-left">${leftText}</span>
+      ${wxChip}
       ${dayPhotoButton(stripDay, 'strip')}
       <button class="icon-btn small" data-next aria-label="Next day" ${i >= days.length - 1 ? 'disabled' : ''}>${icon('chevron-right')}</button>
     </div>
@@ -779,6 +821,7 @@ export function renderStrip() {
   el.querySelector('[data-next]').onclick = () => emit('strip-day', days[i + 1]);
   el.querySelector('[data-itin]').onclick = () => { emit('itin-day', stripDay); emit('go', 'itinerary'); };
   bindDayPhotoButtons(el);
+  bindWeather(el);
   el.querySelector('[data-plan]')?.addEventListener('click', () => { emit('itin-day', stripDay); emit('go', 'itinerary'); });
   el.querySelectorAll('.rail-stop').forEach((b) => b.onclick = () => emit('focus-place', b.dataset.id));
   el.querySelector('[data-pick-group]')?.addEventListener('click', () => {
@@ -813,7 +856,7 @@ function setupLongPress() {
   const drop = async (lngLat) => {
     const item = { name: '', lat: lngLat.lat, lng: lngLat.lng };
     navigator.vibrate?.(15);
-    const sheet = openAddOne({ ...item, name: 'Dropped pin' });
+    const sheet = openAddOne({ ...item, name: 'Dropped pin' }, { meet: true });
     try {
       const { result } = await api(`/api/reverse?lat=${item.lat}&lng=${item.lng}`);
       if (result && !sheet.closed) {
