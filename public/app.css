@@ -1957,3 +1957,8 @@ button.c4-col:not([disabled]):hover .c4-cell.next, button.c4-col:focus-visible .
 .friend-dm { margin: 0 0 14px; }
 .friend-dm .btn { width: 100%; justify-content: center; }
 .composer-off { margin: 0; padding: 12px 16px; text-align: center; color: var(--ink-2); font-size: 14px; }
+/* 1.10: the photo, GIF and game buttons fold behind + while typing */
+.comp-more { display: none; width: 40px; height: 40px; flex: none; }
+.composer-row.typing .comp-btn { display: none; }
+.composer-row.typing .comp-more { display: grid; }
+.composer textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

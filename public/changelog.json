@@ -9,7 +9,9 @@
         "A game button by the message box: pick Connect 4 or pool and who to play, and the challenge goes straight into that conversation.",
         "New: Temari, a game for one. Shoot thread balls from the daruma into the chain before it reaches the torii. Three or more of a colour come off.",
         "When the colours either side of a gap match, the chain rolls back to meet them: line it up right for combos.",
-        "Your best Temari score goes on a trip leaderboard in the games list. A new trip record shows up in the trip chat."
+        "Your best Temari score goes on a trip leaderboard in the games list. A new trip record shows up in the trip chat.",
+        "While you type, the photo, GIF and game buttons fold behind a +, so the message box keeps its room.",
+        "Holding a message to react or reply, then letting go, no longer taps whichever button opens under your finger."
       ]
     },
     {
