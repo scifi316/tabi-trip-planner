@@ -2,6 +2,18 @@
   "about": "What's new in Tabi, newest first. Every release that changes package.json's version adds an entry here in the same pull request (test/changelog.test.mjs checks). Write changes for the people using the app, one short sentence each.",
   "releases": [
     {
+      "version": "2.2.0",
+      "date": "2026-12-02",
+      "tickets": [
+        "TA-67"
+      ],
+      "changes": [
+        "Ten new mini golf holes, forty-one in all: long par 6 and 7 holes with other ways round and cheeky shortcuts.",
+        "Ramps: roll up one hard enough and the ball jumps, over walls too. Too soft and it rolls back down.",
+        "A mini golf game now has at most two long holes, and still never more than one crazy one."
+      ]
+    },
+    {
       "version": "2.1.0",
       "date": "2026-12-02",
       "tickets": [

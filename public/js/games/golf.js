@@ -3,10 +3,11 @@
 // done the next hole starts, and whoever took fewer strokes goes first on it. Fewest strokes after the
 // last hole wins; the same number is a draw.
 //
-// 2.1.0: twenty-four holes, and each game plays 3 or 4 of them picked at random (its course). The first six
+// 2.1.0: thirty-one holes, and each game plays 3 or 4 of them picked at random (its course). The first six
 // holes are the 2.0 course: a game started before 2.1.0 has no course of its own and plays those six.
 // The new holes have hills, dips and a tilted green. On your own, a round is 3 or 4 random holes too,
-// scored against par.
+// scored against par. 2.2.0: forty-one, the ten newest long ones (par 6 and 7) with ramps the ball jumps
+// off, and other ways round.
 //
 // Like pool, everything is whole numbers, so every phone and the server roll a putt to exactly the
 // same spot. Walls are straight and square to the course (so a bounce just turns a direction round),
@@ -28,6 +29,13 @@ const ROLL = 2, SAND = 15;             // speed lost each step: on the green, in
 const BOUNCE = 13;                     // speed kept off a wall, in 16ths
 const SINK2 = 240 * 240;               // slower than this over the cup and it drops in (it would have stopped within about 14 units)
 const FINE = 256;                      // slopes pull in 256ths of a unit a step, a step: gentle ones add up over a few steps
+// Ramps (2.2.0): a ball rolling up one fast enough jumps. It flies for FLY steps (half a second) at half
+// its speed, so about speed / 32 units (9 to 22), over walls, sand and slopes; only the course's edge
+// stops it. It can't land on a wall, so it flies on until it's clear (back to where it took off if that
+// never happens), and keeps LAND/16 of its speed landing. A ramp's slope pulls back down it harder than
+// the grass can hold, so a ball too slow to jump rolls back off.
+const RAMP_PULL = 560, LAND = 10, FLY = 64, OVER_MAX = 240;
+const DIRS = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
 
 const div = (a, b) => Math.trunc(a / b);
 const u = (a) => a.map((v) => v * S);
@@ -77,24 +85,40 @@ export const HOLES = [
   { name: 'The spiral', par: 7, tee: [6, 94], cup: [22, 26], walls: [[12, 12, 15, 100], [15, 12, 45, 15], [45, 12, 48, 88], [27, 85, 48, 88], [15, 44, 36, 47]], sand: [] },
   { name: 'The gauntlet', par: 8, tee: [6, 93], cup: [10, 5], walls: [[0, 82, 46, 85], [14, 64, 60, 67], [0, 46, 46, 49], [14, 28, 60, 31], [0, 10, 46, 13]], sand: [[24, 31, 36, 46]], hills: [[32, 92, 6, -1100], [30, 56, 7, 1600], [40, 20, 6, -1100]], tilts: [[14, 67, 60, 82, 250, 0]] },
   { name: 'Hairpins', par: 6, tee: [6, 92], cup: [8, 10], walls: [[0, 74, 46, 77], [14, 50, 60, 53], [0, 26, 46, 29]], sand: [], tilts: [[0, 77, 60, 100, -300, 0], [14, 53, 60, 74, 330, 0], [0, 29, 46, 50, -330, 0], [0, 0, 60, 26, 300, 0]] },
+  // 2.2.0: ten holes of 6 or 7, with other ways round and ramps for cheeky shortcuts (TA-67)
+  { name: 'Ski jump', par: 7, tee: [6, 93], cup: [50, 12], walls: [[0, 80, 46, 83], [14, 62, 60, 65], [0, 44, 46, 47], [14, 26, 60, 29]], sand: [[28, 48, 44, 56], [14, 14, 34, 22]], tilts: [[0, 83, 60, 100, -250, 0], [0, 65, 60, 80, 250, 0], [0, 47, 60, 62, -250, 0], [0, 29, 60, 44, 250, 0], [0, 0, 60, 26, -250, 0]], ramps: [[34, 67, 42, 73, 'up', 340], [20, 31, 28, 37, 'up', 340]] },
+  { name: 'The quarry', par: 6, tee: [40, 95], cup: [50, 10], walls: [[8, 66, 11, 92], [49, 63, 60, 100], [8, 63, 49, 66], [0, 44, 46, 47], [14, 24, 60, 27]], sand: [[38, 4, 44, 16]], hills: [[30, 80, 12, -1400]], tilts: [[0, 47, 8, 92, 0, 350], [8, 47, 60, 63, -250, 0], [0, 27, 60, 44, 300, 0], [0, 0, 60, 24, -300, 0]], ramps: [[14, 67, 22, 73, 'up', 360]] },
+  { name: 'Keyhole', par: 6, tee: [6, 92], cup: [29, 8], walls: [[0, 70, 48, 74], [12, 46, 60, 50], [0, 22, 26.5, 26], [31, 22, 48, 26]], sand: [[40, 4, 60, 14]], hills: [[29, 36, 5, -900]], tilts: [[0, 74, 60, 100, -250, 0], [0, 50, 60, 70, 250, 0], [0, 26, 60, 46, -250, 0], [0, 0, 60, 22, 250, 0]] },
+  { name: 'Two roads', par: 6, tee: [30, 94], cup: [30, 12], walls: [[28, 22, 32, 86], [0, 72, 22, 75], [6, 56, 28, 59], [0, 40, 22, 43], [32, 72, 52, 75], [40, 56, 60, 59], [32, 40, 52, 43], [16, 16, 44, 19], [22, 8, 25, 16], [35, 8, 38, 16]], sand: [[52, 66, 60, 78], [32, 50, 40, 62], [52, 34, 60, 46]], tilts: [[32, 22, 60, 86, 0, 380]], ramps: [[36, 77, 46, 83, 'up', 380]] },
+  { name: 'The castle', par: 6, tee: [52, 94], cup: [30, 30], walls: [[18, 14, 28, 17], [32, 14, 42, 17], [18, 17, 21, 44], [39, 17, 42, 44], [18, 44, 42, 47], [14, 82, 60, 85], [0, 66, 46, 69]], sand: [[10, 14, 18, 40], [42, 14, 50, 40], [22, 4, 38, 10]], hills: [[30, 30, 6, 700]], tilts: [[0, 85, 60, 100, 300, 0], [0, 69, 60, 82, -300, 0], [0, 17, 18, 66, 0, 300], [42, 17, 60, 66, 0, 300]], ramps: [[26, 48, 34, 55, 'up', 400]] },
+  { name: 'Leap of faith', par: 7, tee: [6, 94], cup: [30, 18], walls: [[0, 86, 46, 89], [14, 74, 60, 77], [0, 62, 46, 65]], sand: [[4, 0, 22, 44], [38, 0, 56, 44], [22, 24, 38, 44], [22, 0, 38, 12]], hills: [[30, 18, 5, 700]], tilts: [[0, 89, 60, 100, -300, 0], [0, 77, 60, 86, 300, 0], [0, 65, 60, 74, -300, 0]], ramps: [[24, 45, 36, 51, 'up', 360]] },
+  { name: 'Spiral staircase', par: 7, tee: [6, 94], cup: [22, 26], walls: [[12, 12, 15, 100], [15, 12, 45, 15], [45, 12, 48, 88], [27, 85, 48, 88], [15, 44, 36, 47]], sand: [], ramps: [[18, 48, 30, 54, 'up', 360]] },
+  { name: 'Pinball wizard', par: 6, tee: [30, 94], cup: [8, 8], walls: [[2, 72, 6, 76], [18, 72, 22, 76], [34, 72, 38, 76], [50, 72, 54, 76], [10, 60, 14, 64], [26, 60, 30, 64], [42, 60, 46, 64], [55, 58, 60, 62], [2, 48, 6, 52], [18, 48, 22, 52], [34, 48, 38, 52], [50, 48, 54, 52], [10, 36, 14, 40], [26, 36, 30, 40], [42, 36, 46, 40], [55, 32, 60, 36], [0, 20, 52, 23], [14, 0, 17, 14]], sand: [[22, 4, 34, 12]], tilts: [[0, 23, 60, 86, 0, 480], [17, 0, 60, 20, 300, 0]], ramps: [[24, 80, 36, 86, 'up', 400]] },
+  { name: 'Zipper', par: 6, tee: [7, 10], cup: [55, 10], walls: [[14, 0, 18, 72], [30, 28, 34, 100], [46, 0, 50, 72]], sand: [[0, 80, 14, 86], [34, 80, 46, 86]], ramps: [[22, 40, 29, 48, 'right', 300], [38, 60, 45, 68, 'right', 300]] },
+  { name: 'Stepping stones', par: 6, tee: [50, 93], cup: [8, 10], walls: [[12, 80, 60, 84], [0, 20, 46, 24]], sand: [[0, 40, 60, 44], [0, 54, 60, 66], [0, 44, 6, 54], [14, 44, 44, 54], [52, 44, 60, 54]], tilts: [[0, 84, 60, 100, 250, 0], [0, 24, 60, 40, -250, 0], [0, 0, 60, 20, 250, 0]], ramps: [[6, 67, 14, 72, 'up', 330], [44, 67, 52, 72, 'up', 330]] },
 ].map((h) => ({
   ...h, tee: u(h.tee), cup: u(h.cup), walls: h.walls.map(u), sand: h.sand.map(u),
   // Each hill in units, with what its pull is worked out from: its radius squared, and 2.598k (the
   // steepest pull of (1 - d²/r²)(d/r) is 0.385 of its scale)
   hills: (h.hills || []).map(([x, y, r, k]) => ({ x: x * S, y: y * S, r: r * S, r2: r * S * r * S, a: div(k * 2598, 1000), k })),
   tilts: (h.tilts || []).map(([x0, y0, x1, y1, ax, ay]) => ({ x0: x0 * S, y0: y0 * S, x1: x1 * S, y1: y1 * S, ax, ay })),
+  // ramps [x0, y0, x1, y1, 'up' | 'down' | 'left' | 'right', min]: jumps the way it points, at min units a step or faster
+  ramps: (h.ramps || []).map(([x0, y0, x1, y1, dir, min]) => ({ x0: x0 * S, y0: y0 * S, x1: x1 * S, y1: y1 * S, dir, dx: DIRS[dir][0], dy: DIRS[dir][1], min })),
 }));
 export const CLASSIC = [0, 1, 2, 3, 4, 5];   // the 2.0 course: games with no course of their own
 // A ball still out after this many strokes on a hole is picked up (2.1.0): 6, or par + 3 on the long
 // holes, so a par 8 can be played. Every hole up to par 3, the 2.0 course included, stays at 6.
 export const limitOf = (hole) => Math.max(MAX_STROKES, hole.par + 3);
 export const CRAZY = 7;                     // a hole of this par or more is one of the crazy ones: at most one a game
+export const LONG = 5;                      // and of this par or more a long one: at most two a game (2.2.0)
 export const parOf = (course) => course.reduce((a, i) => a + HOLES[i].par, 0);
 export const PAR = parOf(CLASSIC);
-export const sloped = (hole) => hole.hills.length > 0 || hole.tilts.length > 0;
+export const sloped = (hole) => hole.hills.length > 0 || hole.tilts.length > 0 || hole.ramps.length > 0;
+const onRamp = (rp, x, y) => x >= rp.x0 && x <= rp.x1 && y >= rp.y0 && y <= rp.y1;
+const offCourse = (x, y) => x < R || x > W - R || y < R || y > H - R;
 
-// A course for a new game: 3 or 4 different holes in a random order, with at most one crazy hole (so a
-// game doesn't turn into an hour). `random` gives numbers from 0 to 1.
+// A course for a new game: 3 or 4 different holes in a random order, with at most one crazy hole and two
+// long ones (so a game doesn't turn into an hour). `random` gives numbers from 0 to 1.
 export function pickCourse(random = Math.random) {
   let left = HOLES.map((_, i) => i);
   const out = [], n = random() < 0.5 ? 3 : 4;
@@ -102,6 +126,7 @@ export function pickCourse(random = Math.random) {
     const h = left.splice(Math.min(left.length - 1, Math.floor(random() * left.length)), 1)[0];
     out.push(h);
     if (HOLES[h].par >= CRAZY) left = left.filter((i) => HOLES[i].par < CRAZY);
+    if (out.filter((i) => HOLES[i].par >= LONG).length >= 2) left = left.filter((i) => HOLES[i].par < LONG);
   }
   return out;
 }
@@ -135,6 +160,7 @@ export function pull(hole, x, y) {
     gy += div(h.a * qn * dy, 4096 * h.r);
   }
   for (const t of hole.tilts) if (x >= t.x0 && x <= t.x1 && y >= t.y0 && y <= t.y1) { gx += t.ax; gy += t.ay; }
+  for (const rp of hole.ramps) if (onRamp(rp, x, y)) { gx -= rp.dx * RAMP_PULL; gy -= rp.dy * RAMP_PULL; }
   if (gx && blocked(hole, x + Math.sign(gx) * 64, y)) gx = 0;
   if (gy && blocked(hole, x, y + Math.sign(gy) * 64)) gy = 0;
   return [gx, gy];
@@ -155,12 +181,33 @@ export function height(hole, x, y) {
 export function roll(hole, start, vx, vy, { record = false } = {}) {
   let x = start[0], y = start[1], sunk = false, steps = 0, bounces = 0;
   let fx = 0, fy = 0; // the slopes' pull not yet added to the speed
-  const frames = record ? [x, y] : null;
+  let air = 0, over = 0, launch = null; // a jump (2.2.0): steps left in the air, steps waiting to land, where it took off
+  const frames = record ? [x, y] : null, lift = record ? [0] : null; // lift: how high the ball is in each frame, 0 to 1, for drawing
   const [cx, cy] = hole.cup;
-  const slopes = sloped(hole);
+  const slopes = sloped(hole), ramps = hole.ramps.length > 0;
   for (; steps < MAX_STEPS; steps++) {
     const big = Math.max(Math.abs(vx), Math.abs(vy)), half = R >> 1;
     const n = Math.max(1, div(big + half - 1, half));
+    if (air) {
+      // In the air: over walls, sand and slopes, and past the cup; only the course's edge stops it
+      const hx = div(vx, 2), hy = div(vy, 2); // half speed in the air
+      for (let k = 0; k < n; k++) {
+        const dx = div(hx * (k + 1), n) - div(hx * k, n), dy = div(hy * (k + 1), n) - div(hy * k, n);
+        if (dx) { if (offCourse(x + dx, y)) { vx = -div(vx * BOUNCE, 16); bounces++; } else x += dx; }
+        if (dy) { if (offCourse(x, y + dy)) { vy = -div(vy * BOUNCE, 16); bounces++; } else y += dy; }
+      }
+      air--;
+      if (!air && blocked(hole, x, y)) { // over a wall: it can't land there
+        air = 1;
+        if (++over > OVER_MAX) { x = launch[0]; y = launch[1]; vx = 0; vy = 0; air = 0; }
+      }
+      if (!air) { vx = div(vx * LAND, 16); vy = div(vy * LAND, 16); fx = 0; fy = 0; }
+      if (record && steps % FRAME_EVERY === FRAME_EVERY - 1) {
+        const t = FLY - air;
+        frames.push(x, y); lift.push(air ? Math.round(((4 * t * (FLY - t)) / (FLY * FLY)) * 100) / 100 : 0);
+      }
+      continue;
+    }
     for (let k = 0; k < n; k++) {
       const dx = div(vx * (k + 1), n) - div(vx * k, n), dy = div(vy * (k + 1), n) - div(vy * k, n);
       if (dx) { if (blocked(hole, x + dx, y)) { vx = -div(vx * BOUNCE, 16); bounces++; } else x += dx; }
@@ -172,7 +219,7 @@ export function roll(hole, start, vx, vy, { record = false } = {}) {
     // Rolling resistance: the same speed lost every step, whichever way it's going
     const grip = inSand(hole, x, y) ? SAND : ROLL;
     const sp = isqrt(vx * vx + vy * vy), left = sp - grip;
-    if (record && steps % FRAME_EVERY === FRAME_EVERY - 1) frames.push(x, y);
+    if (record && steps % FRAME_EVERY === FRAME_EVERY - 1) { frames.push(x, y); lift.push(0); }
     const [gx, gy] = slopes ? pull(hole, x, y) : [0, 0];
     if (left <= 0) {
       // Stopped, unless it's on a slope steeper than the grass can hold
@@ -184,9 +231,15 @@ export function roll(hole, start, vx, vy, { record = false } = {}) {
       const ix = div(fx, FINE), iy = div(fy, FINE);
       vx += ix; vy += iy; fx -= ix * FINE; fy -= iy * FINE;
     }
+    if (ramps) for (const rp of hole.ramps) {
+      if (!onRamp(rp, x, y)) continue;
+      const along = vx * rp.dx + vy * rp.dy; // its speed up the ramp
+      if (along >= rp.min) { air = FLY; over = 0; launch = [x, y]; }
+      break;
+    }
   }
-  if (record) frames.push(x, y);
-  return { at: [x, y], sunk, steps, bounces, frames };
+  if (record) { frames.push(x, y); lift.push(0); }
+  return { at: [x, y], sunk, steps, bounces, frames, lift };
 }
 
 // ---------- the game ----------
