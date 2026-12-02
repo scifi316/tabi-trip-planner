@@ -2,7 +2,7 @@
 // top of Map on a travel day. The times and words come from leaveby.js.
 import { state, on, op, emit, api, groupById, groupsOn } from './store.js';
 import { esc, icon, openSheet, toast, confirmSheet, fmtDay, uid, googleDirections } from './ui.js';
-import { KINDS, KIND_LABEL, KIND_ICON, BUFFER_DEFAULT, leaveBy, nextLeg, cardText, explain, shortName, estimateMinutes, originStay, duration } from './leaveby.js';
+import { KINDS, KIND_LABEL, KIND_ICON, BUFFER_DEFAULT, leaveBy, nextLeg, cardText, explain, shortName, estimateMinutes, originStay, duration, waitsForMeetup } from './leaveby.js';
 
 const tz = () => state.trip?.timezone || 'Asia/Tokyo';
 export const legById = (id) => (state.legs || []).find((l) => l.id === id);
@@ -14,6 +14,12 @@ const legName = (l) => `${shortName(l.from)} to ${shortName(l.to)}`;
 const MIN_KEY = 'tabi.leaveCard.min'; // the leg whose card was made small on this phone
 const getMin = () => { try { return localStorage.getItem(MIN_KEY); } catch { return null; } };
 const setMin = (id) => { try { if (id) localStorage.setItem(MIN_KEY, id); else localStorage.removeItem(MIN_KEY); } catch { /* private mode */ } };
+// A meet-up banner and this card together cover about half of a smaller phone's map. While a meet-up banner
+// is open there, a travel card that's hours away waits as its small pill; tapping it open keeps it open (2.0).
+const OPEN_KEY = 'tabi.leaveCard.open';
+const getOpen = () => { try { return localStorage.getItem(OPEN_KEY); } catch { return null; } };
+const setOpen = (id) => { try { if (id) localStorage.setItem(OPEN_KEY, id); else localStorage.removeItem(OPEN_KEY); } catch { /* private mode */ } };
+const meetBannerOpen = () => { const el = document.getElementById('meet-card'); return !!el && !el.hidden && !el.classList.contains('small'); };
 let cardEl = null;
 
 export const leaveModel = (now = Date.now()) => nextLeg(state.legs || [], { userId: state.me?.id, groups: state.subgroups || [], stays: state.stays || [], tz: tz(), now });
@@ -25,7 +31,10 @@ export function initLeaveCard() {
     cardEl = Object.assign(document.createElement('div'), { id: 'leave-card', className: 'leave-card', hidden: true });
     screen.appendChild(cardEl);
   }
-  for (const e of ['state', 'legs', 'stays', 'subgroups', 'trip', 'users']) on(e, renderLeaveCard);
+  for (const e of ['state', 'legs', 'stays', 'subgroups', 'trip', 'users', 'meetups']) on(e, renderLeaveCard);
+  // The meet-up banner opening, closing or being made small changes whether this card waits as a pill
+  const meet = document.getElementById('meet-card');
+  if (meet && typeof MutationObserver !== 'undefined') new MutationObserver(() => renderLeaveCard()).observe(meet, { attributes: true, attributeFilter: ['hidden', 'class'] });
   setInterval(() => { if (!document.hidden) renderLeaveCard(); }, 30e3); // the countdown, and gone after departure
   document.addEventListener('visibilitychange', () => { if (!document.hidden) renderLeaveCard(); });
   renderLeaveCard();
@@ -43,7 +52,8 @@ export function renderLeaveCard() {
   }
   const t = cardText(m, tz());
   // Made small, it stays small until the last hour before it's time to go
-  const small = getMin() === m.leg.id && m.state === 'later';
+  const waits = waitsForMeetup({ state: m.state, legId: m.leg.id, meetOpen: meetBannerOpen(), height: window.innerHeight, openedLeg: getOpen() });
+  const small = (getMin() === m.leg.id || waits) && m.state === 'later';
   cardEl.hidden = false;
   cardEl.dataset.state = m.state;
   cardEl.classList.toggle('small', small);
@@ -62,8 +72,8 @@ export function renderLeaveCard() {
         <a class="btn small primary" href="${googleDirections(m.leg.from)}" target="_blank" rel="noopener" aria-label="Directions to ${esc(m.leg.from.name)}">${icon('route', 'small')}Go</a>
       </span>`;
   cardEl.querySelector('[data-open]')?.addEventListener('click', () => openLeg(m.leg.id));
-  cardEl.querySelector('[data-shrink]')?.addEventListener('click', () => { setMin(m.leg.id); renderLeaveCard(); });
-  cardEl.querySelector('[data-grow]')?.addEventListener('click', () => { setMin(null); renderLeaveCard(); });
+  cardEl.querySelector('[data-shrink]')?.addEventListener('click', () => { setMin(m.leg.id); setOpen(null); renderLeaveCard(); });
+  cardEl.querySelector('[data-grow]')?.addEventListener('click', () => { setMin(null); if (waits) setOpen(m.leg.id); renderLeaveCard(); });
   screen?.classList.add('has-leave');
   const h = cardEl.offsetHeight; // 0 while Map is hidden: keep the last height, or the stylesheet's guess
   if (h) screen?.style.setProperty('--leave-h', `${h}px`); // what sits under it moves down
