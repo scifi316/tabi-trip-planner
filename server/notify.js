@@ -15,6 +15,7 @@ export const NOTIFY_KINDS = {
   photos: { default: true },               // picture a day: someone adds one, or the evening reminder
   chatMentions: { default: true },         // chat: someone @mentions you or replies to you
   chatAll: { default: false },             // chat: every message (merged per chat)
+  dms: { default: true },                  // 2.0: direct messages, every one (merged per person)
   meetups: { default: true },              // meet-up pins: a new one you're in, a change, 15 minutes before, someone running late
   games: { default: true },                // games: a challenge, your turn, and how it ended (not while that game is on screen)
   // Always on, not shown in Settings: changes to your own account's password or recovery code.

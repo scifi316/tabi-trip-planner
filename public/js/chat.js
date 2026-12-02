@@ -1,4 +1,5 @@
 // Group chat: "Everyone" for the whole trip, plus a chat for each subgroup that only its members see.
+// 2.0: direct messages, between two people ("dm:<lower id>-<higher id>"): only those two can read them.
 // Text, photos, GIFs (KLIPY search, or a GIF from your phone), replies, @mentions and emoji reactions.
 // Messages typed offline wait in the outbox and go when you reconnect.
 import { state, on, op, emit, wsSend, chatBox, chatMerge, userById, groupById } from './store.js';
@@ -18,9 +19,18 @@ const GIF_MAX = 5 * 1048576;  // GIFs from your phone, kept as they are
 const root = () => $('#screen-chat');
 const meId = () => state.me?.id;
 const nameOf = (id) => (id === meId() ? 'You' : userById(id)?.name || 'Someone');
-const chatInfo = (id) => state.chats.find((c) => c.id === id);
+// A DM's id, and the other person in one of mine (null if it isn't)
+export const dmId = (a, b) => { const [x, y] = [+a, +b].sort((p, q) => p - q); return `dm:${x}-${y}`; };
+export const dmOther = (id) => { const m = /^dm:(\d+)-(\d+)$/.exec(id || ''); if (!m) return null; const a = +m[1], b = +m[2]; return a === meId() ? b : b === meId() ? a : null; };
+// A chat as the list has it. A DM with nothing in it yet isn't on the server's list: make it up here.
+const chatInfo = (id) => {
+  const c = state.chats.find((x) => x.id === id);
+  if (c) return c;
+  const other = dmOther(id), u = other && userById(other);
+  return u ? { id, name: u.name, members: [meId(), other], readId: 0, unread: 0, last: null, dm: other, left: !state.users.some((x) => x.id === other) } : undefined;
+};
 const chatName = (id) => chatInfo(id)?.name || (id === 'trip' ? 'Everyone' : 'Subgroup');
-const colorOf = (id) => (id === 'trip' ? 'var(--accent)' : groupById(id.slice(2))?.color || 'var(--ink-3)');
+const colorOf = (id) => (id === 'trip' ? 'var(--accent)' : dmOther(id) ? cssColor(userById(dmOther(id))?.color) || 'var(--ink-3)' : groupById(id.slice(2))?.color || 'var(--ink-3)');
 const coarse = () => matchMedia('(pointer: coarse)').matches;
 
 let openId = null;       // the conversation on screen
@@ -264,22 +274,55 @@ function renderList() {
   const total = state.chats.reduce((a, c) => a + (c.unread || 0), 0);
   const myGames = waitingOnMe();
   r.querySelector('[data-head]').innerHTML = `${meButton()}<div class="grow"><h1>Chat</h1><div class="sub">${total ? `${total} unread` : state.conn === 'online' ? 'Everyone on the trip, and your subgroups' : 'Offline. Messages send when you reconnect'}</div></div>
-    <button class="icon-btn games-btn" data-games-all aria-label="Games${myGames ? `: ${myGames} waiting for you` : ''}" data-tip="Games: Connect 4 and pool with anyone on the trip">${icon('game')}${myGames ? `<span class="games-badge num">${myGames}</span>` : ''}</button>`;
+    <button class="icon-btn games-btn" data-games-all aria-label="Games${myGames ? `: ${myGames} waiting for you` : ''}" data-tip="Games: Connect 4 and pool with anyone on the trip">${icon('game')}${myGames ? `<span class="games-badge num">${myGames}</span>` : ''}</button>
+    <button class="icon-btn" data-new-dm aria-label="New message" data-tip="Message someone directly">${icon('pencil')}</button>`;
   r.querySelector('[data-games-all]').onclick = () => openLobby('trip');
-  const list = [...state.chats].sort((a, b) => (a.id === 'trip' ? -1 : b.id === 'trip' ? 1 : (b.last?.at || 0) - (a.last?.at || 0)));
-  r.querySelector('[data-list]').innerHTML = list.length ? list.map((c) => {
+  r.querySelector('[data-new-dm]').onclick = pickDm;
+  const byLast = (a, b) => (b.last?.at || 0) - (a.last?.at || 0);
+  // Everyone first, then subgroups, then direct messages (2.0), each newest first. A DM I've just
+  // started (nothing sent yet) shows while it's open.
+  const dms = state.chats.filter((c) => c.dm);
+  if (dmOther(openId) && !dms.some((c) => c.id === openId) && chatInfo(openId)) dms.push(chatInfo(openId));
+  const groups = state.chats.filter((c) => !c.dm).sort((a, b) => (a.id === 'trip' ? -1 : b.id === 'trip' ? 1 : byLast(a, b)));
+  dms.sort(byLast);
+  const rowHtml = (c) => {
     const pend = chatBox(c.id).list.filter((x) => !x.id);
     const last = pend.at(-1) || c.last;
-    return `<button class="chat-row${c.id === openId ? ' on' : ''}${c.unread ? ' unread' : ''}" role="listitem" data-chat="${esc(c.id)}" ${c.id === openId ? 'aria-current="true"' : ''}>
+    // In a DM, their messages need no name in front
+    const who = last && (last.by === meId() ? 'You: ' : c.dm ? '' : `${esc(userById(last.by)?.name?.split(' ')[0] || 'Someone')}: `);
+    return `<button class="chat-row${c.id === openId ? ' on' : ''}${c.unread ? ' unread' : ''}${c.dm ? ' dm' : ''}" role="listitem" data-chat="${esc(c.id)}" ${c.id === openId ? 'aria-current="true"' : ''}>
       ${roundel(c.id)}
       <span class="chat-row-main"><span class="chat-row-top"><b>${esc(c.name)}</b><time>${esc(shortWhen(last?.at))}</time></span>
-        <span class="chat-row-last">${last ? `${last.by === meId() ? 'You' : esc(userById(last.by)?.name?.split(' ')[0] || 'Someone')}: ${withEmojis(preview(last).slice(0, 90))}`
-          : `<i>${c.id === 'trip' ? 'Say hello to the group' : `${c.members.length} ${c.members.length === 1 ? 'person' : 'people'}. Nothing yet`}</i>`}</span></span>
+        <span class="chat-row-last">${last ? `${who}${withEmojis(preview(last).slice(0, 90))}`
+          : `<i>${c.id === 'trip' ? 'Say hello to the group' : c.dm ? 'Nothing yet. Say hello' : `${c.members.length} ${c.members.length === 1 ? 'person' : 'people'}. Nothing yet`}</i>`}</span></span>
       ${c.unread ? `<span class="chat-unread num" aria-label="${c.unread} unread">${c.unread > 99 ? '99+' : c.unread}</span>` : ''}</button>`;
-  }).join('') : `<p class="chat-none">${state.conn === 'online' ? 'Loading chats…' : 'Chats appear once you’re connected.'}</p>`;
+  };
+  r.querySelector('[data-list]').innerHTML = groups.length
+    ? groups.map(rowHtml).join('') + `<div class="chat-sec" role="presentation"><span>Direct messages</span><button class="btn ghost small" data-new-dm>${icon('plus', 'small')}New</button></div>`
+      + (dms.length ? dms.map(rowHtml).join('') : '<p class="chat-none dm-none">Message anyone on the trip, just between the two of you.</p>')
+    : `<p class="chat-none">${state.conn === 'online' ? 'Loading chats…' : 'Chats appear once you’re connected.'}</p>`;
+  r.querySelectorAll('[data-list] [data-new-dm]').forEach((b) => { b.onclick = pickDm; });
+}
+// New message: pick someone, and their DM opens
+function pickDm() {
+  const online = new Set(state.online || []);
+  const people = state.users.filter((u) => u.id !== meId()).sort((a, b) => a.name.localeCompare(b.name));
+  const sh = openSheet({ title: 'New message', sub: 'Just between the two of you. Nobody else can read it, admins included.', className: 'dm-pick',
+    body: people.length ? `<div class="g-pick">${people.map((u) => `<button class="g-pick-btn" data-dm="${u.id}">${avatar(u)}<span class="grow">${esc(u.name)}</span>${online.has(u.id) ? '<span class="tag">Online</span>' : ''}</button>`).join('')}</div>`
+      : '<p class="help">Nobody else is on the trip yet.</p>' });
+  sh.body.addEventListener('click', (e) => { const b = e.target.closest('[data-dm]'); if (b) { sh.close(); openDm(+b.dataset.dm); } });
+}
+// Open (or start) a DM with someone, from anywhere
+export function openDm(userId) {
+  if (!userId || userId === meId()) return;
+  const id = dmId(meId(), userId);
+  if (currentTab() !== 'chat') { want = id; emit('go', 'chat'); return; }
+  openChat(id);
 }
 // Chats wear their line colour, like a station roundel: indigo for everyone, the subgroup's colour otherwise
 function roundel(id, cls = '') {
+  const other = dmOther(id);
+  if (other) { const u = userById(other); return u ? avatar(u, cls === 'big' ? 'big' : '') : `<span class="roundel ${cls}" style="--c:var(--ink-3)">?</span>`; }
   if (id === 'trip') return `<span class="roundel ${cls}" style="--c:var(--accent)">${icon('users', 'small')}</span>`;
   const g = groupById(id.slice(2));
   return `<span class="roundel ${cls}" style="--c:${esc(g?.color || 'var(--ink-3)')}">${esc((g?.name || '?').trim().slice(0, 1).toUpperCase())}</span>`;
@@ -292,15 +335,17 @@ function renderHead() {
   const online = new Set(state.online || []);
   const live = others.filter((u) => online.has(u.id)).length;
   const names = others.slice(0, 3).map((u) => u.name.split(' ')[0]).join(', ') + (others.length > 3 ? ` and ${others.length - 3} more` : '');
+  const sub = c.dm ? (c.left ? 'Has left the trip' : live ? '<span class="live">Online</span>' : 'Only the two of you can read this')
+    : `${others.length ? `You, ${esc(names)}` : 'Just you so far'}${live ? ` · <span class="live">${live} online</span>` : ''}`;
   root().querySelector('[data-chead]').innerHTML = `
     <button class="icon-btn convo-back" data-back aria-label="All chats">${icon('chevron-left')}</button>
     ${roundel(c.id, 'big')}
-    <button class="convo-title" data-members aria-label="${esc(c.name)}: who’s in this chat"><b>${esc(c.name)}</b>
-      <span class="sub">${others.length ? `You, ${esc(names)}` : 'Just you so far'}${live ? ` · <span class="live">${live} online</span>` : ''}</span></button>
+    <button class="convo-title" data-members aria-label="${esc(c.name)}: ${c.dm ? 'their card' : 'who’s in this chat'}"><b>${esc(c.name)}</b>
+      <span class="sub">${sub}</span></button>
     <button class="icon-btn games-btn" data-games aria-label="Games in this chat${waitingOnMe(c.id) ? `: ${waitingOnMe(c.id)} waiting for you` : ''}" data-tip="Games in this chat">${icon('game')}${waitingOnMe(c.id) ? `<span class="games-badge num">${waitingOnMe(c.id)}</span>` : ''}</button>`;
   const h = root().querySelector('[data-chead]');
   h.querySelector('[data-back]').onclick = () => { if (pushedHistory) history.back(); else closeConvo(); };
-  h.querySelector('[data-members]').onclick = () => membersSheet(c);
+  h.querySelector('[data-members]').onclick = async () => { if (c.dm) { if (!c.left) (await import('./friends.js')).openFriend(c.dm); } else membersSheet(c); };
   h.querySelector('[data-games]').onclick = () => openLobby(c.id);
   h.style.setProperty('--chat-line', colorOf(c.id));
 }
@@ -324,7 +369,7 @@ function renderMsgs({ scroll = 'keep' } = {}) {
   r.querySelector('[data-top]').innerHTML = box.more && box.list.length
     ? `<div class="convo-loading">${loadingOlder ? '<span class="spinner"></span>' : ''}</div>`
     : box.loaded || !box.more ? `<div class="convo-start">${roundel(openId, 'big')}<b>${esc(c?.name || '')}</b>
-        <span>${openId === 'trip' ? 'The whole trip is here. Say hello, share photos, plan the night out.' : 'Just the people in this subgroup can read this chat.'}</span></div>` : '';
+        <span>${openId === 'trip' ? 'The whole trip is here. Say hello, share photos, plan the night out.' : c?.dm ? `Just you and ${esc((c.name || '').split(' ')[0])}. Nobody else can read this, admins included.` : 'Just the people in this subgroup can read this chat.'}</span></div>` : '';
   patch(r.querySelector('[data-msgs]'), pieces(box.list));
   if (scroll === 'open') {
     requestAnimationFrame(() => {
@@ -578,6 +623,10 @@ const composer = () => root()?.querySelector('[data-composer] textarea');
 function renderComposer() {
   const box = root().querySelector('[data-composer]');
   const c = chatInfo(openId);
+  if (c?.dm && c.left) { // they've left the trip: the chat stays, but nothing more can be sent
+    box.innerHTML = `<p class="composer-off">${esc((c.name || 'They').split(' ')[0])} has left the trip, so they won’t get messages.</p>`;
+    return;
+  }
   box.innerHTML = `
     <div class="reply-bar" data-reply-bar hidden></div>
     <div class="mention-pop" data-mentions role="listbox" aria-label="People to mention" hidden></div>

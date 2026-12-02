@@ -125,7 +125,7 @@ export function createGames({ db, now = Date.now, chat, nameOf, isActive, sendTo
     const recent = db.prepare('SELECT COUNT(*) n FROM games WHERE p1 = ? AND created_at > ?').get(user.id, now() - 3600e3).n;
     if (recent >= CREATE_RATE) fail('That’s a lot of games. Wait a while before starting another.');
     const g = insert(user, { kind, chatId, opponent: opp, first: user.id, clientId: cid });
-    tellAbout(g, opp, `${user.name} challenged you to ${GAME_KINDS[kind].name} in ${where(chatId)}`, user.id);
+    tellAbout(g, opp, `${user.name} challenged you to ${GAME_KINDS[kind].name}${chat.dmOther(chatId, opp) ? '' : ` in ${where(chatId)}`}`, user.id);
     return publish(g);
   }
 
