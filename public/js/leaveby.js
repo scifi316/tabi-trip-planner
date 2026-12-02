@@ -120,6 +120,14 @@ export function nextLeg(legs = [], { userId, groups = [], stays = [], tz = 'Asia
     .sort((a, b) => a.depart - b.depart)[0] || null;
 }
 
+// ---------- sharing the top of the map with a meet-up (1.9.1) ----------
+// A meet-up banner and this card together cover about half of a smaller phone's map. While a meet-up banner is
+// open there, a card that's hours away waits as its small pill, unless you opened it for this leg.
+export const SHORT_SCREEN = 820;
+export function waitsForMeetup({ state: when, legId, meetOpen, height, openedLeg }) {
+  return when === 'later' && !!meetOpen && height < SHORT_SCREEN && openedLeg !== legId;
+}
+
 // ---------- the card's words ----------
 export function cardText(m, tz = 'Asia/Tokyo') {
   const { leg } = m;

@@ -1,10 +1,10 @@
 // Service worker: app shell works offline; map assets are cache-first so saved areas
 // keep working without a connection.
-const VERSION = 'tabi-shell-v15';
+const VERSION = 'tabi-shell-v16';
 const MAP_CACHE = 'tabi-map-v1';
 const SHELL = [
   '/', '/index.html', '/app.css', '/manifest.webmanifest', '/icons/icon.svg', '/icons/icon-192.png',
-  '/js/main.js', '/js/store.js', '/js/ui.js', '/js/map.js', '/js/cluster-motion.js', '/js/itinerary.js', '/js/settings.js',
+  '/js/main.js', '/js/store.js', '/js/ui.js', '/js/map.js', '/js/cluster-motion.js', '/js/presshold.js', '/js/itinerary.js', '/js/settings.js',
   '/js/place.js', '/js/add.js', '/js/parsers.js', '/js/location.js', '/js/offline.js',
   '/js/sheetdrag.js',
   '/js/navbar.js',

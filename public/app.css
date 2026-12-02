@@ -106,7 +106,14 @@ button { cursor: pointer; }
 .screen-page { overflow-y: auto; -webkit-overflow-scrolling: touch; padding-bottom: calc(var(--tab-h) + var(--safe-b) + 24px); }
 
 /* ---------- map screen ---------- */
-.map { position: absolute; inset: 0; background: var(--surface-2); }
+.map { position: absolute; inset: 0; background: var(--surface-2); -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+/* Press and hold to drop a pin (1.9.1): a ring fills under the finger, after a short pause so a quick pan
+   or tap doesn't flash it. presshold.js has the rules. */
+.press-ring { position: absolute; z-index: 3; width: 56px; height: 56px; margin: -28px 0 0 -28px; border-radius: 50%; pointer-events: none;
+  border: 3px solid var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); opacity: 0; transform: scale(.35);
+  animation: press-ring var(--hold, 550ms) linear forwards; }
+@keyframes press-ring { 0%, 22% { opacity: 0; transform: scale(.35); } 30% { opacity: .9; } 100% { opacity: .9; transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { .press-ring { animation: none; opacity: .8; transform: none; } }
 .map-top {
   position: absolute; z-index: 5; top: calc(var(--safe-t) + 10px); left: 10px; right: 10px;
   display: flex; gap: 8px; align-items: center;
@@ -464,10 +471,15 @@ html.kb-open .tabbar { transform: translateY(100%); visibility: hidden; }
 .row .grow { flex: 1; min-width: 0; }
 .row .label { font-weight: 500; }
 .row .help { font-size: 13px; color: var(--ink-2); margin-top: 1px; }
-.row.stack { flex-direction: column; align-items: stretch; }
+.row.stack { flex-direction: column; align-items: stretch; gap: 0; }
+/* A heading sits right above its explanation, as in the side-by-side rows; controls under them get room.
+   Before 1.9.1 these rows used the row's 12 px gap, so the same heading and help text were 1 px apart in one
+   row and 13 px or more in the next. */
+.row.stack > .help { margin-top: 1px; }
+.row.stack > :not(.label):not(.help):not(:first-child) { margin-top: 10px; }
 .seg { display: flex; padding: 3px; gap: 2px; border-radius: 12px; background: var(--surface-2); }
 /* A label that doesn't fit its share wraps onto two lines instead of being cut off (Settings > Vetoes on a small phone) */
-.seg button { flex: 1; min-width: 0; border: 0; background: none; height: auto; min-height: 34px; border-radius: 9px; font-size: 13.5px; font-weight: 600; line-height: 1.2; color: var(--ink-2); padding: 6px 10px; }
+.seg button { flex: 1; min-width: 0; border: 0; background: none; height: auto; min-height: 34px; border-radius: 9px; font-size: 13.5px; font-weight: 600; line-height: 1.25; color: var(--ink-2); padding: 6px 10px; }
 .seg button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
 [data-theme="dark"] .seg button[aria-pressed="true"] { background: var(--surface-3); }
 
@@ -529,8 +541,11 @@ textarea.input { resize: vertical; min-height: 80px; line-height: 1.4; }
 .sheet-body { flex: 1; overflow-y: auto; padding: 0 18px 18px; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
 /* A sheet never scrolls sideways, even if something in it is too wide (TA-10: the Friends sheet did on small phones) */
 .sheet-body { overflow-x: hidden; }
-.sheet-foot { flex: none; padding: 10px 18px 12px; border-top: 1px solid var(--line); display: flex; gap: 8px; }
-.sheet-foot .btn { flex: 1; }
+.sheet-foot { flex: none; padding: 10px 18px 12px; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 8px; }
+.sheet-foot .btn { flex: 1 1 auto; }
+/* Three buttons don't fit across a narrow phone (the dropped pin's Cancel, Meet here and Add to trip cut Add
+   off on 360 px). The sheet's X already closes it, so a plain Cancel steps aside; anything still too wide wraps. */
+@media (max-width: 400px) { .sheet-foot:has(> .btn:nth-child(3)) > .btn[data-close]:not(.primary) { display: none; } }
 @media (min-width: 900px) {
   .sheet { left: auto; right: 16px; bottom: 16px; width: 440px; border-radius: var(--r-l); max-height: calc(100dvh - 32px); }
   .sheet.peek { left: 100px; right: auto; bottom: 16px; padding-bottom: var(--safe-b); max-height: calc(100dvh - 32px); }
@@ -563,7 +578,7 @@ textarea.input { resize: vertical; min-height: 80px; line-height: 1.4; }
 .voters .avatar { width: 20px; height: 20px; font-size: 10px; display: inline-grid; vertical-align: -5px; margin-right: 4px; }
 
 .links { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 4px 0 16px; }
-.links .btn { height: 46px; border-radius: 13px; }
+.links .btn { height: auto; min-height: 46px; min-width: 0; border-radius: 13px; padding: 6px 12px; white-space: normal; line-height: 1.2; text-align: center; }
 .meta-foot { font-size: 12.5px; color: var(--ink-3); display: flex; align-items: center; gap: 8px; justify-content: space-between; flex-wrap: wrap; }
 
 .tabs-mini { display: flex; gap: 4px; margin: 0 0 14px; overflow-x: auto; scrollbar-width: none; }
@@ -1308,7 +1323,7 @@ button.emoji-cell:hover { background: var(--surface-3); }
 .meet-av.st-cant { opacity: .45; }
 .meet-av.st-cant::after { background: var(--c-vetoed); }
 .meet-more { align-self: center; margin-left: 4px; font-size: 12px; font-weight: 700; color: var(--ink-2); }
-.meet-tally { min-width: 0; font-size: 13px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.meet-tally { min-width: 0; font-size: 13px; line-height: 1.3; color: var(--ink-2); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .meet-row { display: flex; align-items: center; gap: 8px; }
 .meet-row .seg { flex: 1; }
 .meet-row .seg button { min-height: 32px; padding: 4px 6px; font-size: 13px; }

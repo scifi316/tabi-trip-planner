@@ -2,6 +2,31 @@
   "about": "What's new in Tabi, newest first. Every release that changes package.json's version adds an entry here in the same pull request (test/changelog.test.mjs checks). Write changes for the people using the app, one short sentence each.",
   "releases": [
     {
+      "version": "1.9.1",
+      "date": "2026-12-02",
+      "tickets": [
+        "TA-46",
+        "TA-47",
+        "TA-48",
+        "TA-49",
+        "TA-50",
+        "TA-51",
+        "TA-52",
+        "TA-53"
+      ],
+      "changes": [
+        "Press and hold the map works even if your finger wobbles a little, and a ring fills under your finger so you can see it working.",
+        "Profile photos, yours and your friends', no longer flash to initials when the map, chat or Settings updates.",
+        "Dropped pin: Meet here and Add to trip fit on small phones. Close the sheet with its X.",
+        "A friend's Record payment and Settle up buttons fit on small phones.",
+        "Pool fits on smaller iPhones: the spin ball and aim wheel stay on screen while you aim.",
+        "On smaller phones, a travel card that's hours away waits as a pill while a meet-up banner is showing. Tap it to open it.",
+        "The meet-up banner shows everyone's answers in full.",
+        "Settings: headings and their explanations are spaced the same everywhere, and it says \"1 map file\".",
+        "Right-click the map to drop a pin works on laptops with a touchscreen."
+      ]
+    },
+    {
       "version": "1.9.0",
       "date": "2026-12-02",
       "tickets": [

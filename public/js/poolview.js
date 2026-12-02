@@ -138,11 +138,28 @@ export function createPoolView(root, { onShoot, onMismatch, name = (p) => `Playe
   let lay = null, raf = 0, destroyed = false;
 
   // ---------- layout: which way round, and how big ----------
+  const CONTROLS_ROOM = 52; // the spin ball and aim wheel (44 px) and the gap above them
   function measure() {
     const maxW = Math.max(160, (stage.clientWidth || root.clientWidth || 320) - STICK_W - 6);
     const short = matchMedia('(orientation: landscape) and (max-height: 520px)').matches;
     const vh = window.visualViewport?.height || innerHeight;
-    const maxH = Math.max(170, short ? vh - 116 : vh - 300); // room for the players above and the controls below
+    let maxH = Math.max(170, short ? vh - 116 : vh - 300); // room for the players above and the controls below
+    // In a sheet, measure that room instead: the tallest the sheet can be, less its header and everything in it
+    // but the table. The fixed allowance left the spin ball and aim wheel under the bottom edge on 667 px phones
+    // (1.9.1). It's the sheet's maximum, not its height now, since the sheet grows to fit the table.
+    // What has to fit is the table and its controls; the hint under them can scroll into view.
+    const sheetEl = root.closest?.('.sheet'), body = root.closest?.('.sheet-body');
+    if (!short && sheetEl && body && stage.offsetHeight) {
+      const tallest = Math.min(parseFloat(getComputedStyle(sheetEl).maxHeight) || vh, vh);
+      const chrome = sheetEl.offsetHeight - body.clientHeight;  // its header, footer and padding
+      const top = body.getBoundingClientRect().top - body.scrollTop;
+      // players, turn, table, spin and aim. Hidden while it isn't your turn: keep their room anyway, so the
+      // table doesn't change size every time the turn passes.
+      const under = root.querySelector('.pool-under');
+      const toControls = controls.hidden ? (under ? under.getBoundingClientRect().bottom - top : 0) + CONTROLS_ROOM : controls.getBoundingClientRect().bottom - top;
+      const room = Math.floor(tallest - chrome - (toControls - stage.offsetHeight) - 12);
+      if (room > 0) maxH = Math.max(170, Math.min(maxH, room));
+    }
     const ow = TL + 2 * M, oh = TW + 2 * M;
     const kh = Math.min(maxW / ow, maxH / oh), kv = Math.min(maxW / oh, maxH / ow);
     const vertical = kv > kh * 1.1;

@@ -30,9 +30,81 @@ export const cssColor = (c, fallback = 'var(--ink-3)') => (typeof c === 'string'
 
 export function avatar(user, cls = '') {
   if (!user) return `<span class="avatar ${cls}" style="background:var(--surface-3);color:var(--ink-2)">?</span>`;
-  // Initials sit underneath the photo, so a photo that fails to load falls back to them.
-  const photo = user.avatar ? `<img src="${esc(user.avatar)}" alt="" loading="lazy" decoding="async" onerror="this.remove()">` : '';
+  // Initials sit underneath the photo, so a photo that fails to load falls back to them. Not lazy: a lazy
+  // image waits for layout before it even starts, so a redrawn list showed initials first (1.9.1).
+  const photo = user.avatar ? `<img src="${esc(user.avatar)}" alt="" onerror="this.remove()">` : '';
   return `<span class="avatar ${cls}" style="background:${cssColor(user.color)}" title="${esc(user.name)}">${esc(initials(user.name))}${photo}</span>`;
+}
+
+// ---------- profile photos that stay put (1.9.1) ----------
+// Lists with photos are redrawn whenever someone moves, a phone comes online or goes offline, or a notification
+// arrives. Each redraw made new <img>s, and until one had loaded and decoded the initials underneath showed,
+// so photos (yours too) blinked for a frame or two, most of all on iPhones. Two fixes:
+// - every photo is fetched once and kept decoded (preloadPhotos), and
+// - right after a redraw, before anything is painted, a new photo whose picture was already on screen is
+//   swapped for the old element (keepPhotosSteady). A photo only changes when its address does, which is
+//   when someone actually changes their picture.
+export const isPhotoUrl = (src) => /\/api\/avatars\//.test(src || '');
+const kept = new Map(); // address -> Image, kept so the decoded picture stays in memory
+export function preloadPhotos(urls) {
+  const want = new Set(urls.filter(isPhotoUrl));
+  for (const u of want) {
+    if (kept.has(u) || typeof Image === 'undefined') continue;
+    const img = new Image();
+    img.src = u;
+    img.decode?.().catch(() => kept.delete(u));
+    kept.set(u, img);
+  }
+  for (const u of kept.keys()) if (!want.has(u)) kept.delete(u); // a changed or removed photo
+}
+const photosIn = (n) => (n.nodeType !== 1 ? [] : n.tagName === 'IMG' ? [n] : [...n.getElementsByTagName('img')])
+  .filter((i) => isPhotoUrl(i.getAttribute('src')));
+// The swap below is itself a change: the new element goes out and the old one comes back. Those two must not
+// be read as another redraw, or a new element that was already loaded (from the memory cache) would be
+// swapped back in, and so on for ever.
+const swappedOut = new WeakSet(), swappedIn = new WeakSet();
+// For each new photo <img> in `added` whose address matches a loaded one in `removed`, put the old element
+// back in its place (with the new one's attributes). Returns how many were kept.
+// Photos taken off screen wait here a moment, so a list redrawn in two steps (emptied now, filled after the
+// next message) gets them back too.
+const spare = new Map(); // address -> [{ img, at }]
+const SPARE_MS = 1500;
+export function swapKeptPhotos(removed, added, now = Date.now()) {
+  for (const [k, list] of spare) { const keep = list.filter((x) => now - x.at < SPARE_MS && !x.img.isConnected); if (keep.length) spare.set(k, keep); else spare.delete(k); }
+  // An <img> made and dropped in this same batch (a list drawn, then drawn again straight away) was never on
+  // screen, so it's no use as the one to keep.
+  const fresh = new Set();
+  for (const a of added) for (const img of photosIn(a)) fresh.add(img);
+  for (const n of removed) for (const img of photosIn(n)) {
+    if (swappedOut.has(img) || fresh.has(img) || img.isConnected || !img.complete || !img.naturalWidth) continue;
+    const k = img.getAttribute('src');
+    if (!spare.has(k)) spare.set(k, []);
+    spare.get(k).push({ img, at: now });
+  }
+  let n = 0;
+  if (!spare.size) return n;
+  const takeSpare = (k) => spare.get(k)?.shift()?.img;
+  for (const a of added) for (const img of photosIn(a)) {
+    if (!img.isConnected || swappedIn.has(img)) continue;
+    const old = takeSpare(img.getAttribute('src'));
+    if (!old || old === img) continue;
+    for (const at of [...old.attributes]) if (!img.hasAttribute(at.name)) old.removeAttribute(at.name);
+    for (const at of img.attributes) if (at.name !== 'src' && old.getAttribute(at.name) !== at.value) old.setAttribute(at.name, at.value);
+    swappedOut.add(img); swappedIn.add(old);
+    img.replaceWith(old);
+    n++;
+  }
+  return n;
+}
+export function keepPhotosSteady(root = globalThis.document?.body) {
+  if (typeof MutationObserver === 'undefined' || !root) return null;
+  const mo = new MutationObserver((muts) => {
+    const removed = [], added = [];
+    for (const m of muts) { removed.push(...m.removedNodes); added.push(...m.addedNodes); }
+    if (removed.length || added.length) swapKeptPhotos(removed, added);
+  });
+  mo.observe(root, { childList: true, subtree: true });
+  return mo;
 }
 
 export function uid() {

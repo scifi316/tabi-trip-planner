@@ -1,7 +1,7 @@
 // Boot, sign-in screens, navigation and theme.
 import { state, on, emit, api, op, connect, loadCached, markSignedIn, signOutLocal } from './store.js';
 import { maybeStartTour } from './tour.js';
-import { $, $$, esc, icon, avatar, toast, openSheet, closeAllSheets, closePeekSheets } from './ui.js';
+import { $, $$, esc, icon, avatar, toast, openSheet, closeAllSheets, closePeekSheets, keepPhotosSteady, preloadPhotos } from './ui.js';
 import { listHtml, bindList, markAllRead, unreadCount, clearNotifToasts, clearAll, wideScreen } from './notifications.js';
 import './reactions.js';
 import { pushNudgeHtml, bindPushNudge } from './push.js';
@@ -237,6 +237,12 @@ async function startApp() {
   try { localStorage.removeItem('tabi.nav'); } catch { /* storage blocked */ }
   initNavbar();
 
+  // Profile photos don't blink when lists are redrawn (1.9.1): fetched once and kept, and reused on screen
+  keepPhotosSteady(document.body);
+  const preload = () => preloadPhotos([...state.users.map((u) => u.avatar), state.me?.avatar]);
+  on('state', preload);
+  on('users', preload);
+  preload();
   on('conn', refreshMeButtons);
   on('users', refreshMeButtons);
   on('state', refreshMeButtons);
