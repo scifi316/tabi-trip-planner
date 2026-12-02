@@ -138,7 +138,7 @@ function playerHtml(g, id) {
   }
   if (g.kind === 'golf') { // their ball's colour, strokes on this hole and in all
     const s = golfNow(g), no = playerNo(g, id), k = golf.onHole(s, no);
-    const tag = won ? `Won with ${golf.total(s, no)}` : g.status === 'over' ? `${golf.total(s, no)} in all` : s.done[no - 1] ? (s.strokes[no - 1][s.hole] >= golf.MAX_STROKES && s.last?.picked && s.last.p === no ? 'Picked up' : 'Holed out') : `${k ? `${k} on this hole · ` : ''}${golf.total(s, no)} in all`;
+    const tag = won ? `Won with ${golf.total(s, no)}` : g.status === 'over' ? `${golf.total(s, no)} in all` : s.done[no - 1] ? (s.strokes[no - 1][s.hole] >= golf.limitOf(golf.holeOf(s)) && s.last?.picked && s.last.p === no ? 'Picked up' : 'Holed out') : `${k ? `${k} on this hole · ` : ''}${golf.total(s, no)} in all`;
     return `<div class="g-player${turn ? ' turn' : ''}${won ? ' won' : ''}"><span class="golf-chip" style="--c:${BALL_COLOURS[no - 1]}"></span>${avatar(u)}<span class="g-who"><b>${esc(who(id))}</b><span class="g-tag">${tag}</span></span></div>`;
   }
   return `<div class="g-player${turn ? ' turn' : ''}${won ? ' won' : ''}"><span class="disc ${pieceOf(g, id)}"></span>${avatar(u)}<span class="g-who"><b>${esc(who(id))}</b>${turn ? '<span class="g-tag">To play</span>' : won ? '<span class="g-tag">Won</span>' : ''}</span></div>`;

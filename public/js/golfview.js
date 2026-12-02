@@ -255,7 +255,7 @@ export function createGolfView(root, { onShoot, onAim, onSettle, name = (p) => `
     s = next;
     if (newHole) { lay = null; measure(); if (announce) say(holeTitle(s), 1400); }
     else if (announce && next.last?.sunk) say(sunkText(next.last), 1300);
-    else if (announce && next.last?.picked) say(`${name(lastP)}: picked up after ${G.MAX_STROKES}`, 1300);
+    else if (announce && next.last?.picked) say(`${name(lastP)}: picked up after ${next.last.strokes}`, 1300);
     words();
     draw();
     onSettle?.(s);

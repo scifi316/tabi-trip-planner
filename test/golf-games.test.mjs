@@ -8,6 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import WebSocket from 'ws';
 import * as G from '../public/js/games/golf.js';
+import { careful } from './golf-putter.mjs';
 
 const { openDb } = await import('../server/db.js');
 const { createBlobStore } = await import('../server/blobs.js');
@@ -51,17 +52,8 @@ before(async () => {
 after(async () => { for (const p of Object.values(people)) p.close(); await app.close(); db.close(); fs.rmSync(DIR, { recursive: true, force: true }); });
 
 
-// The best of 72 directions × 8 powers from where the ball is: holed, or nearest the cup
-function good(s) {
-  const h = G.holeOf(s), from = s.at[s.next - 1];
-  let top = null;
-  for (let d = 0; d < 360; d += 5) for (const p of [15, 25, 35, 45, 55, 70, 85, 100]) {
-    const shot = { x: Math.round(Math.cos((d * Math.PI) / 180) * 65536), y: Math.round(Math.sin((d * Math.PI) / 180) * 65536), p };
-    const r = G.roll(h, from, ...G.velocity(shot)), dd = r.sunk ? -1 : Math.hypot(r.at[0] - h.cup[0], r.at[1] - h.cup[1]);
-    if (!top || dd < top.dd) top = { dd, shot };
-  }
-  return top.shot;
-}
+// A careful putter, by walking distance to the cup (mazes included), from wherever the ball is
+const good = (s) => careful(G.holeOf(s), s.at[s.next - 1]);
 const putt = (p, g, shot) => p.op('game.move', { id: g.id, seq: g.moves.length, move: shot, clientId: Math.random().toString(36).slice(2) });
 
 test('mini golf: challenge, putts checked and stored, turns from the rules, played to the end', async () => {
@@ -94,7 +86,7 @@ test('mini golf: challenge, putts checked and stored, turns from the rules, play
   const stored = db.prepare('SELECT COUNT(*) n FROM game_moves WHERE game_id = ?').get(g.id).n;
   assert.equal(stored, n, 'every putt stored');
   assert.equal(G.hash(G.current(g.moves.map((m) => m.m), g.course)), G.hash(s), 'the server’s game is the one the phones play');
-  assert.equal(G.total(s, s.winner === 1 ? 2 : 1), 6 * g.course.length, 'Sam picked up on every hole');
+  assert.equal(G.total(s, s.winner === 1 ? 2 : 1), g.course.reduce((a, i) => a + G.limitOf(G.HOLES[i]), 0), 'Sam picked up on every hole');
   assert.equal((await putt(kenny, g, { x: 0, y: -65536, p: 20 })).ok, false, 'nothing after the end');
 });
 
@@ -151,7 +143,7 @@ test('mini golf on your own: the server replays the round for its score, keeps e
   }
   assert.equal(db.prepare("SELECT COUNT(*) n FROM solo_scores WHERE game = 'golf'").get().n, 0);
   for (const p of Object.values(people)) p.msgs.length = 0;
-  // Kai taps round: 12 over par, whatever score the phone says
+  // Kai taps round, picked up on every hole: his score is the server's count, whatever the phone says
   const t = await people.Kai.op('solo.score', { game: 'golf', course: taps.course, moves: taps.moves, score: -9, level: 3, clientId: 'k1' });
   assert.equal(t.ok, true, t.error);
   assert.equal(t.score, 18 - G.parOf(course), 'the server’s own count');
@@ -165,10 +157,10 @@ test('mini golf on your own: the server replays the round for its score, keeps e
   assert.equal(again.resent, true, 'sent twice, counted once');
   await sleep(80);
   const card = db.prepare("SELECT text FROM chat_messages WHERE kind = 'solo' AND chat = 'trip' ORDER BY id DESC LIMIT 1").get().text;
-  assert.equal(card, `New Mini golf record: ${-goodScore} under par over 3 holes, beating Kai`, "Kai held it, at 12 over");
+  assert.equal(card, `New Mini golf record: ${-goodScore} under par over 3 holes, beating Kai`, 'Kai held it, from tapping round');
   // The leaderboard: lowest first, each person's best
   const board = people.Sam.msgs.filter((x) => x.t === 'solo' && x.game === 'golf').at(-1).board;
-  assert.deepEqual(board.map((r) => [r.userId, r.best, r.level]), [[people.Mia.id, goodScore, 3], [people.Kai.id, 12, 3]]);
+  assert.deepEqual(board.map((r) => [r.userId, r.best, r.level]), [[people.Mia.id, goodScore, 3], [people.Kai.id, 18 - G.parOf(course), 3]]);
   // Kai's better round replaces his best; a worse one after doesn't
   await people.Kai.op('solo.score', { game: 'golf', course, moves: good1.moves });
   await people.Kai.op('solo.score', { game: 'golf', course: taps.course, moves: taps.moves });

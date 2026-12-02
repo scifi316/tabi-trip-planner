@@ -3,13 +3,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import * as G from '../public/js/games/golf.js';
+import { careful } from './golf-putter.mjs';
 
 const aim = (from, to, p) => { const dx = to[0] - from[0], dy = to[1] - from[1], m = Math.max(Math.abs(dx), Math.abs(dy)); return { x: Math.round((dx / m) * 65536), y: Math.round((dy / m) * 65536), p }; };
 const up = (p) => ({ x: 0, y: -65536, p });
 const down = (p) => ({ x: 0, y: 65536, p });
 
 test('every hole: tee and cup are on the green, not in a wall, and the par adds up', () => {
-  assert.equal(G.HOLES.length, 24, 'the 2.0 six, six with slopes, eight more and four more (2.1.0)');
+  assert.equal(G.HOLES.length, 31, 'the 2.0 six and twenty-five more (2.1.0)');
   for (const h of G.HOLES) {
     assert.ok(!G.blocked(h, ...h.tee) && !G.blocked(h, ...h.cup), h.name);
     assert.ok(Math.hypot(h.tee[0] - h.cup[0], h.tee[1] - h.cup[1]) > 40 * G.S, `${h.name}: a real putt from tee to cup`);
@@ -19,9 +20,9 @@ test('every hole: tee and cup are on the green, not in a wall, and the par adds 
   assert.equal(G.parOf(G.CLASSIC), 16);
   assert.deepEqual(G.HOLES.slice(0, 6).map((h) => G.sloped(h)), [false, false, false, false, false, false], 'the 2.0 holes are flat');
   assert.deepEqual(G.HOLES.slice(6, 12).map((h) => G.sloped(h)), [true, true, true, true, true, true], 'the first six new ones each have a slope');
-  assert.deepEqual(G.HOLES.slice(12).filter((h) => !G.sloped(h)).map((h) => h.name), ['Pinball'], 'of the next twelve, only Pinball is flat: bumpers instead');
-  assert.deepEqual(G.HOLES.slice(6).map((h) => h.par), [2, 2, 2, 3, 3, 3, 2, 2, 3, 3, 2, 3, 2, 2, 2, 2, 3, 2]);
-  assert.equal(new Set(G.HOLES.map((h) => h.name)).size, 24, 'every hole has its own name');
+  assert.deepEqual(G.HOLES.slice(12).filter((h) => !G.sloped(h)).map((h) => h.name), ['Pinball', 'Serpentine', 'Archipelago', 'The spiral'], 'the flat ones since: bumpers, walls and sand instead');
+  assert.deepEqual(G.HOLES.slice(6).map((h) => h.par), [2, 3, 2, 3, 3, 2, 2, 3, 3, 3, 3, 3, 2, 2, 2, 2, 3, 2, 6, 5, 5, 4, 7, 8, 6]);
+  assert.equal(new Set(G.HOLES.map((h) => h.name)).size, 31, 'every hole has its own name');
 });
 
 // ---------- 2.1.0: slopes, courses, on your own ----------
@@ -87,34 +88,16 @@ test('a ball on a slope comes to rest: against a wall the slope pushes it into, 
   }
 });
 
-// The safest good putt from where the ball is: of every 2° and 4 power, the one whose neighbours (a
-// near miss either way) end nearest the cup on average. The pars were set with the same search.
-function careful(h, from) {
-  const D = 180, P = 25, shot = (i, j) => ({ x: Math.round(Math.cos((i * 2 * Math.PI) / 180) * 65536), y: Math.round(Math.sin((i * 2 * Math.PI) / 180) * 65536), p: 4 + j * 4 });
-  const dist = new Float64Array(D * P);
-  for (let i = 0; i < D; i++) for (let j = 0; j < P; j++) {
-    const r = G.roll(h, from, ...G.velocity(shot(i, j)));
-    dist[i * P + j] = r.sunk ? 0 : Math.hypot(r.at[0] - h.cup[0], r.at[1] - h.cup[1]);
-  }
-  let top = null;
-  for (let i = 0; i < D; i++) for (let j = 0; j < P; j++) {
-    let sum = 0, n = 0;
-    for (let a = -2; a <= 2; a++) for (let b = -1; b <= 1; b++) { const jj = j + b; if (jj >= 0 && jj < P) { sum += dist[((i + a + D) % D) * P + jj]; n++; } }
-    const v = sum / n + dist[i * P + j];
-    if (!top || v < top.v) top = { v, i, j };
-  }
-  return shot(top.i, top.j);
-}
-test('every new hole can be played: a careful putter holes out in about par', () => {
+test('every new hole can be played: a careful putter holes out in about par, long and crazy ones included', () => {
   for (const h of G.HOLES.slice(6)) {
     let at = h.tee, k = 0, sunk = false;
-    while (!sunk && k < G.MAX_STROKES) { const r = G.roll(h, at, ...G.velocity(careful(h, at))); at = r.at; sunk = r.sunk; k++; }
+    while (!sunk && k < G.limitOf(h)) { const r = G.roll(h, at, ...G.velocity(careful(h, at))); at = r.at; sunk = r.sunk; k++; }
     assert.ok(sunk, `${h.name}: holed`);
     assert.ok(k <= h.par + 1, `${h.name}: ${k} strokes, par ${h.par}`);
   }
 });
 
-test('courses: 3 or 4 different holes in a random order, from all twenty-four; odd ones refused', () => {
+test('courses: 3 or 4 different holes in a random order, from all thirty-one, never two crazy ones; odd ones refused', () => {
   let seed = 3; const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x80000000);
   const sizes = new Set(), seen = new Set();
   for (let i = 0; i < 300; i++) {
@@ -122,12 +105,13 @@ test('courses: 3 or 4 different holes in a random order, from all twenty-four; o
     assert.ok(G.validCourse(c), JSON.stringify(c));
     assert.ok(c.length === 3 || c.length === 4);
     sizes.add(c.length); c.forEach((h) => seen.add(h));
+    assert.ok(c.filter((h) => G.HOLES[h].par >= G.CRAZY).length <= 1, `at most one crazy hole: ${c}`);
   }
   assert.deepEqual([...sizes].sort(), [3, 4]);
-  assert.equal(seen.size, 24, 'every hole comes up');
+  assert.equal(seen.size, 31, 'every hole comes up');
   assert.ok(G.validCourse(G.pickCourse()), 'with Math.random too');
-  assert.ok(G.pickCourse(() => 0.999999).every((h) => h < 24), 'never past the last hole');
-  for (const bad of [null, [], [1, 2], [1, 1, 2], [0, 1, 24], [0, 1, -1], [0, 1, 2.5], '012', [0, 1, 2, 3, 4, 5, 6]]) assert.equal(G.validCourse(bad), false, JSON.stringify(bad));
+  assert.ok(G.pickCourse(() => 0.999999).every((h) => h < 31), 'never past the last hole');
+  for (const bad of [null, [], [1, 2], [1, 1, 2], [0, 1, 31], [0, 1, -1], [0, 1, 2.5], '012', [0, 1, 2, 3, 4, 5, 6]]) assert.equal(G.validCourse(bad), false, JSON.stringify(bad));
   assert.equal(G.validCourse(G.CLASSIC), true, 'the 2.0 six');
 });
 
@@ -141,7 +125,7 @@ test('a game plays its own course, hole by hole in that order', () => {
   assert.deepEqual(seen, ['Side slope', 'The block', 'Moguls']);
   assert.equal(s.strokes[0].length, 3);
   assert.ok(s.draw, 'the same putts: a draw');
-  assert.equal(G.parOf(course), 3 + 2 + 3);
+  assert.equal(G.parOf(course), 3 + 2 + 2);
 });
 
 test('on your own: one player, the round ends after the last hole, scored against par; replays checked', () => {
@@ -155,7 +139,7 @@ test('on your own: one player, the round ends after the last hole, scored agains
   while (!G.over(s)) { const m = careful(G.holeOf(s), s.at[0]); moves.push(m); s = G.play(s, m); }
   assert.ok(s.end && s.winner === 0 && !s.draw, 'over, with nobody to beat');
   assert.equal(G.toPar(s), G.total(s, 1) - G.parOf(course));
-  assert.deepEqual(G.checkRound(course, moves), { strokes: G.total(s, 1), par: 6, score: G.total(s, 1) - 6 });
+  assert.deepEqual(G.checkRound(course, moves), { strokes: G.total(s, 1), par: 7, score: G.total(s, 1) - 7 });
   assert.equal(G.checkRound(course, moves.slice(0, -1)), null, 'not finished');
   assert.equal(G.checkRound(course, [...moves, up(5)]), null, 'putts after the end');
   assert.equal(G.checkRound([6, 7, 0, 1, 2], moves), null, 'more than 4 holes');
@@ -164,7 +148,7 @@ test('on your own: one player, the round ends after the last hole, scored agains
   // Taps all the way round: picked up on every hole, 6 each
   let t = G.newGame(course, 1); const taps = [];
   while (!G.over(t)) { taps.push(up(1)); t = G.play(t, up(1)); }
-  assert.deepEqual(G.checkRound(course, taps), { strokes: 18, par: 6, score: 12 });
+  assert.deepEqual(G.checkRound(course, taps), { strokes: 18, par: 7, score: 11 });
 });
 
 test('a putt rolls straight, slows, stops, and bounces back off a wall', () => {
@@ -283,4 +267,22 @@ test('putting near the edge of the screen: full power needs no more pull than th
   const view = fs.readFileSync(new URL('../public/js/golfview.js', import.meta.url), 'utf8');
   assert.match(view, /power = powerFor\(d, full, d \? roomToEdge\(drag\.x, drag\.y, -dx \/ d, -dy \/ d, w, h\) : full\);/, 'the drag uses it');
   assert.match(view, /const text = p >= G\.MAX_POWER \? 'Full' : `\$\{Math\.round\(p\)\}%`;/, 'and shows the power while dragging');
+});
+
+test('long holes: picked up after par + 3 strokes there, and still after 6 on every hole up to par 3', () => {
+  for (const h of G.HOLES) assert.equal(G.limitOf(h), h.par <= 3 ? 6 : h.par + 3, h.name);
+  assert.deepEqual(G.HOLES.filter((h) => h.par >= G.CRAZY).map((h) => [h.name, h.par, G.limitOf(h)]), [['The spiral', 7, 10], ['The gauntlet', 8, 11]]);
+  // Tapping round the gauntlet: picked up after 11, not 6
+  const gauntlet = G.HOLES.findIndex((h) => h.name === 'The gauntlet');
+  let s = G.newGame([gauntlet, 0, 1], 1);
+  for (let i = 0; i < 6; i++) s = G.play(s, up(1));
+  assert.equal(s.hole, 0, 'still on it after 6');
+  for (let i = 0; i < 5; i++) s = G.play(s, up(1));
+  assert.equal(s.hole, 1, 'picked up after 11');
+  assert.equal(s.last.picked, true);
+  assert.deepEqual(s.strokes[0], [11]);
+  // A round on your own can have that many putts
+  const taps = Array.from({ length: 11 + 6 + 6 }, () => up(1));
+  assert.deepEqual(G.checkRound([gauntlet, 0, 1], taps), { strokes: 23, par: 13, score: 10 });
+  assert.equal(G.checkRound([gauntlet, 0, 1], [...taps, up(1)]), null, 'not one more');
 });
