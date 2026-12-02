@@ -2,16 +2,6 @@
   "about": "What's new in Tabi, newest first. Every release that changes package.json's version adds an entry here in the same pull request (test/changelog.test.mjs checks). Write changes for the people using the app, one short sentence each.",
   "releases": [
     {
-      "version": "2.1.0",
-      "date": "2026-12-02",
-      "changes": [
-        "New: mini golf for two. Challenge someone from the game button by the message box, the games list or their card.",
-        "Six short holes with walls, a dogleg, a zigzag and a bunker. Take turns putting; fewest strokes after six holes wins.",
-        "Drag back from anywhere and let go to putt: the further you pull, the harder it goes. Everyone watching sees you line it up.",
-        "A ball that's still out after 6 strokes is picked up. Whoever did better on a hole goes first on the next."
-      ]
-    },
-    {
       "version": "2.0.0",
       "date": "2026-12-02",
       "tag": "2.0",
@@ -20,13 +10,11 @@
         "Start one from New in the Direct messages part of Chat, or Message on a friend’s card.",
         "Photos, GIFs, replies, reactions and games all work in direct messages too.",
         "You’re told about every direct message (a few at a time if they come quickly). It has its own switch in Notifications.",
-        "If someone leaves the trip, your messages with them stay for you to read."
-      ]
-    },
-    {
-      "version": "1.10.0",
-      "date": "2026-12-02",
-      "changes": [
+        "If someone leaves the trip, your messages with them stay for you to read.",
+        "New: mini golf for two. Challenge someone from the game button by the message box, the games list or their card.",
+        "Six short holes with walls, a dogleg, a zigzag and a bunker. Take turns putting; fewest strokes after six holes wins.",
+        "Drag back from anywhere and let go to putt: the further you pull, the harder it goes. Everyone watching sees you line it up.",
+        "A ball that's still out after 6 strokes is picked up. Whoever did better on a hole goes first on the next.",
         "Watch pool live: while it's someone's shot, you see their cue swing, pull back and the spin they set, as it happens. So does everyone watching.",
         "A game button by the message box: pick Connect 4 or pool and who to play, and the challenge goes straight into that conversation.",
         "New: Temari, a game for one. Shoot thread balls from the daruma into the chain before it reaches the torii. Three or more of a colour come off.",
