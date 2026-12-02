@@ -120,6 +120,8 @@ async function renderFriend() {
       : `<p class="help">${u.shareLocation ? `${esc(u.name)} has sharing on, but their phone hasn’t sent a location yet.` : `${esc(u.name)} isn’t sharing their location.`}</p>`}
     </section>
 
+    <div class="links friend-dm"><button class="btn primary" data-dm>${icon('chat')}Message ${esc(u.name.split(' ')[0])}</button></div>
+
     ${reactionRowHtml(u)}
 
     <section class="friend-section">
@@ -145,7 +147,7 @@ async function renderFriend() {
     <section class="friend-section">
       <h3>${icon('game', 'small')} Play</h3>
       <p class="help">Challenge ${esc(u.name.split(' ')[0])} to a game in the trip chat, so everyone can watch.</p>
-      <div class="friend-play"><button class="btn" data-play="c4">${icon('game')}Connect 4</button><button class="btn" data-play="pool">${icon('game')}Pool</button></div>
+      <div class="friend-play"><button class="btn" data-play="c4">${icon('game')}Connect 4</button><button class="btn" data-play="pool">${icon('game')}Pool</button><button class="btn" data-play="golf">${icon('game')}Mini golf</button></div>
     </section>`;
 
   const b = friendSheet.body;
@@ -154,6 +156,7 @@ async function renderFriend() {
   b.querySelector('[data-unfollow]')?.addEventListener('click', () => emit('stop-follow'));
   b.querySelector('[data-meet]')?.addEventListener('click', () => { friendSheet.close(); emit('meet-here', { name: `Where ${u.name} is`, lat: loc.lat, lng: loc.lng }); }); // TA-38
   bindReactionRow(b, u);
+  b.querySelector('[data-dm]')?.addEventListener('click', async () => { friendSheet.close(); (await import('./chat.js')).openDm(u.id); }); // 2.0
   b.querySelector('[data-itin]').onclick = () => { friendSheet.close(); emit('itin-person', u.id); emit('go', 'itinerary'); };
   b.querySelector('[data-money]').onclick = () => { friendSheet.close(); emit('money-with', u.id); emit('go', 'money'); };
   b.querySelectorAll('[data-play]').forEach((btn) => { btn.onclick = async () => { friendSheet.close(); (await import('./games.js')).challenge(u.id, 'trip', btn.dataset.play); }; });

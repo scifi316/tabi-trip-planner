@@ -88,6 +88,10 @@ A private, self-hosted web app for a group of friends travelling together: a sha
   - Unread counts on the Chat tab and each chat, and a "New messages" line. Messages typed offline wait and send when you reconnect, once each.
   - Notifications (lock screen too) for @mentions and replies by default; "every message" is a switch, merged per chat. Nothing is sent about a chat you have open.
   - Phones show the list, then the conversation full screen; computers show both side by side. 30 messages a minute per person; photos share a space cap (`CHAT_MEDIA_LIMIT_MB`).
+- [x] **Direct messages** (2.0): a chat between any two people on the trip (`dm:<lower id>-<higher id>`), only for those two: admins can't read them in the app either. Start one from **New** under Direct messages in Chat, or **Message** on a friend's card. Photos, GIFs, replies, reactions and games work as in group chats.
+  - Every message notifies the other person (merged if several come quickly), with its own **Direct messages** switch; nothing while the chat is open.
+  - Someone who leaves the trip: the other person keeps the chat to read, but can't send to it. Nothing new is stored for DMs: they're chat messages with their own chat id, so there's no migration.
+  - They're private in the app, not encrypted: whoever runs the server can read the database, as with every other chat.
 - [x] **Connect 4** (1.8.15, Pre 1.9), played inside a chat: challenge someone from the chat's games button or their friend card, and everyone in that chat can watch live. Only the two players move.
   - The server checks every move with the same rules module the app runs (`public/js/games/`), so nobody can play out of turn or on an out-of-date board; a move resent after a dropped connection lands once.
   - Each game has a card in its chat; the games list shows your turn, games being played, and recent results. Rematch, and the other player goes first.
@@ -97,6 +101,14 @@ A private, self-hosted web app for a group of friends travelling together: a sha
   - The physics uses whole numbers only, so every phone and the server get the same result. The server's result is the one that counts: a phone that replays a shot differently switches to it and reports it under App errors in the developer console.
   - Each game keeps the physics it started with (`games.rules`): games from before 1.8.22 finish without spin; new games use version 2, which also keeps slow balls on a dead straight line.
   - Games → **Check pool on this phone** replays two recorded games, with spin and without, and shows their hashes, so testers can confirm their phone matches.
+  - Live (2.0): while it's someone's shot, their opponent and everyone watching see the cue swing, pull back and the spin set as it happens. Only numbers go over the connection, at most about 20 a second, to people who can see the game's chat; nothing is stored.
+- [x] **Mini golf** (2.0), two players: six short holes (straight, a dogleg, a block, a zigzag, a bunker and a shelf, par 16). Players take turns putting on the same hole; the balls don't hit each other. A ball still out after 6 strokes is picked up and scores 6; whoever did better on a hole goes first on the next; fewest strokes after six holes wins, the same is a draw.
+  - Drag back from anywhere on the course and let go to putt (further = harder; let go where you started to cancel). Keyboard: arrows aim and set the power, Space putts. The putter's aim shows live to the other player and anyone watching, as in pool.
+  - Whole-number physics like pool (`public/js/games/golf.js`): straight walls square to the course, steady rolling resistance (more in sand), and the ball drops only if it's slow enough over the cup. The server checks each putt with the same rules; every phone rolls it to the same spot.
+- [x] **Game button by the message box** (2.0): like iMessage's apps. Pick Connect 4 or Pool and who to play, and the challenge goes into that conversation; or start Temari.
+- [x] **Temari** (2.0), one player: a chain of thread balls rolls along a stitched track towards a torii. Shoot balls in from the daruma; three or more of a colour come off, and when the colours either side of a gap match the chain rolls back for a combo. Three tracks, faster and with more colours each level.
+  - Each colour also has its own thread pattern, so the balls can be told apart without colour. Touch to aim and let go to shoot, tap the daruma to swap; keyboard: arrows, Space, X.
+  - Scores go on a trip leaderboard (each person's best) in the games list. A new trip record (500 points or more) posts a card in the trip chat, without a notification. Scores are kept to sensible numbers but not replayed on the server: it's a game among friends. Played offline, the score sends when you're back.
 - [x] Always-on sharing through the free **OwnTracks** app (built-in endpoint). Friends also show up inside OwnTracks.
   - Settings shows what Tabi last heard from OwnTracks for you:
     - **Working**, with the time, battery and accuracy
@@ -225,6 +237,7 @@ server/push.js     Web Push: encryption (RFC 8291) and signing (RFC 8292) with N
 server/images.js   Reads image sizes from file headers (profile photo checks)
 server/chat.js     Group chat: who's in which chat, messages, mentions, reactions, unread counts
 server/games.js    Games: challenges, moves checked with the shared rules, rematches, who can watch
+server/solo.js     One-player games' scores, the trip leaderboard and record cards (2.0)
 server/apk.js      The uploaded Android app: version and signing key read from the APK
 server/money.js    Expense validation;  server/links.js  map-link parsing;  server/db.js  schema
 public/            No-build PWA (plain ES modules)
@@ -252,6 +265,8 @@ public/            No-build PWA (plain ES modules)
   js/games.js      Games: the board, the games list for a chat, cards in the chat
   js/games/        Game rules shared with the server (connect4.js, pool.js) and the recorded pool game (pool-shots.js)
   js/poolview.js   Pool table: drawing, aiming, ball in hand, shots playing back;  js/poolcheck.js  Check pool on this phone
+  js/temariview.js Temari: the board, controls and leaderboard (rules in js/games/temari.js)
+  js/golfview.js   Mini golf: the course, the slingshot putt, playback (rules in js/games/golf.js)
   js/android.js    The Android app: download, connect, admin upload
 android/           Tabi for Android (Kotlin): full-screen Tabi plus background location; see docs/ANDROID.md
 .github/workflows/android.yml  Builds the APK on GitHub

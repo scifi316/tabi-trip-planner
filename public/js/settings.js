@@ -169,14 +169,14 @@ export function render() {
         </div>
       </div>` : `<div class="row"><div class="grow"><div class="label">${esc(tr.name)}</div><div class="help">${tr.start ? `${esc(tr.start)} to ${esc(tr.end || '?')}` : 'No dates set yet'}. Only admins can change trip details.</div></div></div>`}
       <div class="row stack"><div class="label">Invite friends</div>
-        <div class="help" style="margin:2px 0 8px">Anyone with this link can join the trip.</div>
+        <div class="help">Anyone with this link can join the trip.</div>
         <div class="code">${esc(invite)}</div>
         <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
           <button class="btn small primary" data-share-invite>${icon('share')}Share link</button>
           <button class="btn small" data-copy="${esc(invite)}">${icon('copy')}Copy</button>
           ${admin ? `<button class="btn small" data-newcode>New link</button>` : ''}
         </div></div>
-      <div class="row stack"><div class="label">Vetoes</div><div class="help" style="margin:2px 0 8px">What happens when someone vetoes a place.</div>
+      <div class="row stack"><div class="label">Vetoes</div><div class="help">What happens when someone vetoes a place.</div>
         ${admin ? seg('veto', tr.vetoRule, [['single', 'One veto removes it'], ['majority', 'Majority'], ['off', 'Counts as a no']]) : `<div class="help">${({ single: 'One veto removes a place.', majority: 'A place is removed when over half the group vetoes it.', off: 'A veto counts as a no vote.' })[tr.vetoRule]}</div>`}</div>
       <div class="row"><div class="grow"><div class="label">Auto-confirm</div><div class="help">Confirm a place automatically when this many people want to go. 0 turns it off.</div></div>
         ${admin ? `<input class="input num" type="number" min="0" max="50" data-trip="autoConfirm" value="${tr.autoConfirm || 0}" style="width:76px">` : `<b class="num">${tr.autoConfirm || 'Off'}</b>`}</div>
@@ -242,7 +242,7 @@ export function render() {
   mapCacheInfo().then((i) => {
     const t = el.querySelector('[data-cache-info]');
     if (t) t.textContent = i.entries
-      ? `${i.entries.toLocaleString()} map files saved on this device (${(i.usage / 1048576).toFixed(0)} MB used by Tabi). Saved areas work without a connection.`
+      ? `${i.entries.toLocaleString()} map file${i.entries === 1 ? '' : 's'} saved on this device (${(i.usage / 1048576).toFixed(0)} MB used by Tabi). Saved areas work without a connection.`
       : 'No maps saved yet. Save them on Wi-Fi before you fly. Areas you browse are also kept automatically.';
   }).catch(() => {});
 }
@@ -370,7 +370,7 @@ async function startDownload(kind) {
     if (kind === 'stops' && !controller.signal.aborted && !res.remaining && !res.failed) { noteStopsPackDone(); reportDevice(); }
     toast(controller.signal.aborted ? 'Download stopped. What finished is saved.'
       : res.remaining ? `Saved ${res.downloaded} files. ${res.remaining} more remain: run it again later to continue.`
-        : res.downloaded ? `Saved ${res.downloaded} map files for offline use` : 'Everything here was already saved', { ms: 5000 });
+        : res.downloaded ? `Saved ${res.downloaded} map file${res.downloaded === 1 ? '' : 's'} for offline use` : 'Everything here was already saved', { ms: 5000 });
   } catch (e) {
     toast(`Map download failed: ${e.message}`);
   } finally {

@@ -2,6 +2,48 @@
   "about": "What's new in Tabi, newest first. Every release that changes package.json's version adds an entry here in the same pull request (test/changelog.test.mjs checks). Write changes for the people using the app, one short sentence each.",
   "releases": [
     {
+      "version": "2.0.0",
+      "date": "2026-12-02",
+      "tag": "2.0",
+      "tickets": [
+        "TA-46",
+        "TA-47",
+        "TA-48",
+        "TA-49",
+        "TA-50",
+        "TA-51",
+        "TA-52",
+        "TA-53"
+      ],
+      "changes": [
+        "Direct messages: chat with anyone on the trip, just the two of you. Nobody else can read them, admins included.",
+        "Start one from New in the Direct messages part of Chat, or Message on a friend’s card.",
+        "Photos, GIFs, replies, reactions and games all work in direct messages too.",
+        "You’re told about every direct message (a few at a time if they come quickly). It has its own switch in Notifications.",
+        "If someone leaves the trip, your messages with them stay for you to read.",
+        "New: mini golf for two. Challenge someone from the game button by the message box, the games list or their card.",
+        "Six short holes with walls, a dogleg, a zigzag and a bunker. Take turns putting; fewest strokes after six holes wins.",
+        "Drag back from anywhere and let go to putt: the further you pull, the harder it goes. Everyone watching sees you line it up.",
+        "A ball that's still out after 6 strokes is picked up. Whoever did better on a hole goes first on the next.",
+        "Watch pool live: while it's someone's shot, you see their cue swing, pull back and the spin they set, as it happens. So does everyone watching.",
+        "A game button by the message box: pick Connect 4 or pool and who to play, and the challenge goes straight into that conversation.",
+        "New: Temari, a game for one. Shoot thread balls from the daruma into the chain before it reaches the torii. Three or more of a colour come off.",
+        "When the colours either side of a gap match, the chain rolls back to meet them: line it up right for combos.",
+        "Your best Temari score goes on a trip leaderboard in the games list. A new trip record shows up in the trip chat.",
+        "While you type, the photo, GIF and game buttons fold behind a +, so the message box keeps its room.",
+        "Holding a message to react or reply, then letting go, no longer taps whichever button opens under your finger.",
+        "Press and hold the map works even if your finger wobbles a little, and a ring fills under your finger so you can see it working.",
+        "Profile photos, yours and your friends', no longer flash to initials when the map, chat or Settings updates.",
+        "Dropped pin: Meet here and Add to trip fit on small phones. Close the sheet with its X.",
+        "A friend's Record payment and Settle up buttons fit on small phones.",
+        "Pool fits on smaller iPhones: the spin ball and aim wheel stay on screen while you aim.",
+        "On smaller phones, a travel card that's hours away waits as a pill while a meet-up banner is showing. Tap it to open it.",
+        "The meet-up banner shows everyone's answers in full.",
+        "Settings: headings and their explanations are spaced the same everywhere, and it says \"1 map file\".",
+        "Right-click the map to drop a pin works on laptops with a touchscreen."
+      ]
+    },
+    {
       "version": "1.9.0",
       "date": "2026-12-02",
       "tickets": [

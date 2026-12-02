@@ -1,5 +1,6 @@
 // Group chat: one chat for the whole trip ("trip"), and one for each subgroup ("g:<id>") that only
-// its members can see. Messages are text, photos, GIFs (from KLIPY, or uploaded) and replies, with
+// its members can see. 2.0: direct messages between two people ("dm:<lower id>-<higher id>"), which
+// only those two can see (admins included: an admin can't read other people's DMs). Messages are text, photos, GIFs (from KLIPY, or uploaded) and replies, with
 // emoji reactions. Delivered over the existing WebSocket; notifications (and lock-screen pushes)
 // for @mentions and replies by default, or for every message if someone switches that on.
 export const CHAT_RATE = 30;            // messages a minute per person
@@ -7,21 +8,37 @@ export const CHAT_TEXT_MAX = 2000;
 
 const preview = (m) => (m.kind === 'photo' ? `📷 ${m.text || 'Photo'}` : m.kind === 'gif' ? 'GIF' : m.kind === 'game' ? `🎮 ${m.text || 'Game'}` : String(m.text || '')).replace(/\s+/g, ' ').slice(0, 120);
 // KLIPY's media hosts (GIFs are shown straight from KLIPY, as its terms require)
+// A direct message chat's id, and the two people in one (null if it isn't one)
+export const dmId = (a, b) => { const [x, y] = [+a, +b].sort((p, q) => p - q); return `dm:${x}-${y}`; };
+export function dmPair(chat) {
+  const m = /^dm:(\d{1,9})-(\d{1,9})$/.exec(chat || '');
+  if (!m) return null;
+  const a = +m[1], b = +m[2];
+  return a > 0 && a < b ? [a, b] : null;
+}
 export const isKlipyMedia = (u) => { try { const x = new URL(u); return x.protocol === 'https:' && /^static\d*\.klipy\.com$/.test(x.hostname); } catch { return false; } };
 
 export function createChat({ db, now = Date.now, nameOf, activeUsers, membersOf, subgroupName, sendToUsers, notifier, isReaction, viewersOf, meetupCard = () => null, log = () => {} }) {
   const fail = (msg) => { throw Object.assign(new Error(msg), { expose: true }); };
 
   // ---- who can see what ----
+  // Who gets a chat's messages: everyone in it who's still on the trip
   function members(chat) {
     if (chat === 'trip') return activeUsers().map((u) => u.id);
+    const pair = dmPair(chat);
+    if (pair) { const active = new Set(activeUsers().map((u) => u.id)); return pair.filter((id) => active.has(id)); }
     const m = /^g:([\w-]{6,64})$/.exec(chat || '');
     if (!m || !subgroupName(m[1])) return [];
     const active = new Set(activeUsers().map((u) => u.id));
     return membersOf(m[1]).filter((id) => active.has(id));
   }
   const canSee = (userId, chat) => members(chat).includes(userId);
-  const chatName = (chat) => (chat === 'trip' ? 'Everyone' : subgroupName(chat.slice(2)) || 'Subgroup');
+  // A DM: the other person (null if this isn't one of mine)
+  const dmOther = (chat, userId) => { const p = dmPair(chat); return p && p.includes(userId) ? p.find((id) => id !== userId) : null; };
+  // A chat's name in the list: Everyone, the subgroup's name, or (a DM) the other person's name
+  const chatName = (chat, viewerId = null) => (chat === 'trip' ? 'Everyone' : dmPair(chat) ? (nameOf(dmOther(chat, viewerId)) || 'Direct message') : subgroupName(chat.slice(2)) || 'Subgroup');
+  // Where it happened, for a notification to this person
+  const whereFor = (chat, viewerId) => (chat === 'trip' ? 'the trip chat' : dmPair(chat) ? `your chat with ${(nameOf(dmOther(chat, viewerId)) || 'them').split(' ')[0]}` : chatName(chat));
 
   const reactionsOf = (ids) => {
     const out = {};
@@ -47,13 +64,18 @@ export function createChat({ db, now = Date.now, nameOf, activeUsers, membersOf,
 
   // The chats someone is in, with unread counts and the last message (for the list and badges)
   function listFor(userId) {
-    const chats = ['trip', ...db.prepare('SELECT subgroup_id FROM subgroup_members WHERE user_id = ?').all(userId).map((r) => `g:${r.subgroup_id}`)]
+    // DMs show once they have a message (an empty one is made on the phone when you start it)
+    const dms = db.prepare("SELECT DISTINCT chat FROM chat_messages WHERE chat LIKE 'dm:' || ? || '-%' OR chat LIKE 'dm:%-' || ?").all(String(userId), String(userId)) // as text: a number binds as 2.0
+      .map((r) => r.chat).filter((c) => dmOther(c, userId));
+    const chats = ['trip', ...db.prepare('SELECT subgroup_id FROM subgroup_members WHERE user_id = ?').all(userId).map((r) => `g:${r.subgroup_id}`), ...dms]
       .filter((c) => canSee(userId, c));
     return chats.map((chat) => {
       const read = db.prepare('SELECT last_id FROM chat_reads WHERE user_id = ? AND chat = ?').get(userId, chat)?.last_id || 0;
       const last = db.prepare('SELECT * FROM chat_messages WHERE chat = ? ORDER BY id DESC LIMIT 1').get(chat);
       const unread = db.prepare('SELECT COUNT(*) n FROM chat_messages WHERE chat = ? AND id > ? AND user_id != ? AND deleted_at IS NULL').get(chat, read, userId).n;
-      return { id: chat, name: chatName(chat), members: members(chat), readId: read, unread, last: last ? outMany([last])[0] : null };
+      const other = dmOther(chat, userId);
+      return { id: chat, name: chatName(chat, userId), members: other ? [userId, other] : members(chat), readId: read, unread, last: last ? outMany([last])[0] : null,
+        ...(other ? { dm: other, left: !members(chat).includes(other) } : {}) };
     });
   }
   const sendChatList = (userIds) => { for (const id of userIds) sendToUsers([id], { t: 'chats', chats: listFor(id) }); };
@@ -81,6 +103,8 @@ export function createChat({ db, now = Date.now, nameOf, activeUsers, membersOf,
   function post(user, m) {
     const chat = String(m.chat || '');
     if (!canSee(user.id, chat)) fail('You’re not in that chat.');
+    const other = dmOther(chat, user.id);
+    if (other && !members(chat).includes(other)) fail(`${(nameOf(other) || 'They').split(' ')[0]} has left the trip, so they won’t get messages.`);
     const clientId = m.clientId ? String(m.clientId).slice(0, 64) : null;
     if (clientId) { // sent twice (offline queue, flaky network): same message
       const dup = db.prepare('SELECT * FROM chat_messages WHERE user_id = ? AND client_id = ?').get(user.id, clientId);
@@ -104,6 +128,7 @@ export function createChat({ db, now = Date.now, nameOf, activeUsers, membersOf,
     const out = outMany([getRow(id)])[0];
     const who = members(chat);
     sendToUsers(who, { t: 'chat', m: out });
+    if (other) sendChatList(who); // a DM's first message puts it in both lists
     tell(user, out, who);
     return out;
   }
@@ -112,6 +137,11 @@ export function createChat({ db, now = Date.now, nameOf, activeUsers, membersOf,
   // Nobody is told about a message in a chat they have open on screen.
   function tell(user, m, who) {
     const watching = viewersOf(m.chat);
+    if (dmPair(m.chat)) { // a DM: every message, to the other person (their own switch: Direct messages)
+      const to = who.filter((id) => id !== user.id && !watching.has(id));
+      if (to.length) notifier.notify(to.map((id) => ({ userId: id, kinds: ['dms'], merge: 'count', text: (k) => (k > 1 ? `${k} messages from ${user.name}` : `${user.name}: ${preview(m)}`) })), { ref: { type: 'chat', id: m.chat } });
+      return;
+    }
     const repliedTo = m.replyTo ? getRow(m.replyTo)?.user_id : null;
     const name = chatName(m.chat);
     const where = m.chat === 'trip' ? 'the trip chat' : name;
@@ -153,6 +183,17 @@ export function createChat({ db, now = Date.now, nameOf, activeUsers, membersOf,
 
   // A game's card in the chat. Games send their own notifications, so this one tells nobody, and it doesn't
   // count towards the message rate limit. Everyone in the chat sees it arrive, like any message.
+  // A one-player game's new trip record (1.10): a card in the chat, no notification
+  function postSolo(user, chat, text) {
+    if (!members(chat).length) return null;
+    const id = Number(db.prepare('INSERT INTO chat_messages(chat, user_id, kind, text, created_at) VALUES(?, ?, \'solo\', ?, ?)')
+      .run(chat, user.id, String(text).slice(0, 200), now()).lastInsertRowid);
+    db.prepare('INSERT INTO chat_reads(user_id, chat, last_id) VALUES(?, ?, ?) ON CONFLICT(user_id, chat) DO UPDATE SET last_id = MAX(last_id, excluded.last_id)').run(user.id, chat, id);
+    const who = members(chat);
+    sendToUsers(who, { t: 'chat', m: outMany([getRow(id)])[0] });
+    sendChatList(who);
+    return id;
+  }
   function postCard(user, chat, gameId, text) {
     if (!canSee(user.id, chat)) fail('You’re not in that chat.');
     const id = Number(db.prepare('INSERT INTO chat_messages(chat, user_id, kind, text, game_id, created_at) VALUES(?, ?, \'game\', ?, ?, ?)')
@@ -196,7 +237,7 @@ export function createChat({ db, now = Date.now, nameOf, activeUsers, membersOf,
       if (n >= 20 && !db.prepare('SELECT 1 FROM chat_reactions WHERE message_id = ? AND emoji = ?').get(r.id, emoji)) fail('That message has enough different reactions.');
       const added = db.prepare('INSERT OR IGNORE INTO chat_reactions(message_id, user_id, emoji, created_at) VALUES(?, ?, ?, ?)').run(r.id, user.id, emoji, now()).changes;
       if (added && r.user_id !== user.id && !viewersOf(r.chat).has(r.user_id)) {
-        notifier.notify([{ userId: r.user_id, kinds: ['reactions'], merge: 'count', text: (k) => (k > 1 ? `${k} reactions to your messages in ${r.chat === 'trip' ? 'the trip chat' : chatName(r.chat)}` : `${user.name} reacted ${emoji} to “${preview(r).slice(0, 60)}”`) }],
+        notifier.notify([{ userId: r.user_id, kinds: ['reactions'], merge: 'count', text: (k) => (k > 1 ? `${k} reactions to your messages in ${whereFor(r.chat, r.user_id)}` : `${user.name} reacted ${emoji} to “${preview(r).slice(0, 60)}”`) }],
           { ref: { type: 'chat', id: r.chat } });
       }
     } else db.prepare('DELETE FROM chat_reactions WHERE message_id = ? AND user_id = ? AND emoji = ?').run(r.id, user.id, emoji);
@@ -215,5 +256,5 @@ export function createChat({ db, now = Date.now, nameOf, activeUsers, membersOf,
   const mediaBytes = () => db.prepare('SELECT COALESCE(SUM(bytes), 0) n FROM chat_messages WHERE deleted_at IS NULL').get().n;
   const stats = () => db.prepare('SELECT COUNT(*) n, SUM(kind = \'photo\') photos, SUM(kind = \'gif\') gifs, COUNT(DISTINCT chat) chats FROM chat_messages WHERE deleted_at IS NULL').get();
 
-  return { members, canSee, chatName, listFor, sendChatList, post, postMeetup, refresh, postCard, history, remove, react, markRead, canSeeFile, mediaBytes, stats, findMentions };
+  return { members, canSee, chatName, whereFor, dmOther, listFor, sendChatList, post, postMeetup, postSolo, refresh, postCard, history, remove, react, markRead, canSeeFile, mediaBytes, stats, findMentions };
 }

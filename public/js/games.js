@@ -8,8 +8,12 @@ import { $, esc, icon, avatar, toast, openSheet, confirmSheet, ago } from './ui.
 import * as c4 from './games/connect4.js';
 import * as pool from './games/pool.js';
 import { createPoolView, miniTable, groupName } from './poolview.js';
+import * as golf from './games/golf.js';
+import { createGolfView, miniCourse, BALL_COLOURS } from './golfview.js';
+import { openTemari, boardHtml as temariBoard } from './temariview.js';
 
-const NAMES = { c4: 'Connect 4', pool: 'Pool' };
+const NAMES = { c4: 'Connect 4', pool: 'Pool', golf: 'Mini golf' };
+const PLAY_WITH = { c4: 'Connect 4', pool: 'pool', golf: 'mini golf' }; // “Who do you want to play … with?”
 const meId = () => state.me?.id;
 const first = (id) => (userById(id)?.name || 'Someone').split(' ')[0];
 const who = (id) => (id === meId() ? 'You' : first(id));
@@ -21,13 +25,26 @@ const pairing = (g) => (isPlayer(g) ? `You vs ${first(other(g, meId()))}` : `${f
 // The rules' player 1 is whoever moves first in this game; player 2 the other
 const playerId = (g, no) => (no === 1 ? g.first : second(g));
 const playerNo = (g, id) => (id === g.first ? 1 : isPlayer(g, id) ? 2 : 0);
-const toMove = (g) => (g.kind === 'pool' ? playerId(g, poolNow(g).next) : g.moves.length % 2 === 0 ? g.first : second(g));
+const toMove = (g) => (g.kind === 'pool' ? playerId(g, poolNow(g).next) : g.kind === 'golf' ? playerId(g, golfNow(g).next) : g.moves.length % 2 === 0 ? g.first : second(g));
 const newId = () => Math.random().toString(36).slice(2) + Date.now().toString(36);
-const chatName = (id) => (id === 'trip' ? 'Everyone' : state.chats.find((c) => c.id === id)?.name || 'a subgroup');
+const isDm = (id) => /^dm:/.test(id || '');
+const chatName = (id) => (id === 'trip' ? 'Everyone' : isDm(id) ? 'your messages' : state.chats.find((c) => c.id === id)?.name || 'a subgroup');
+// Who can watch, for the games list and the picker
+const watchLine = (id) => (isDm(id) ? 'Just the two of you.' : `In ${chatName(id)}. Anyone in this chat can watch.`);
 export const gameName = (g) => NAMES[g?.kind] || 'Game';
 
 // Pool: the table as it stands (the server's result for the newest shot), my unsent shot included
 const poolCache = new Map();
+// Mini golf (2.1): the game so far, with my putt that's still sending
+const golfCache = new Map();
+export function golfNow(g) {
+  const key = `${g.moves.length}:${g.pending ? 1 : 0}`;
+  const hit = golfCache.get(g.id);
+  if (hit?.key === key) return hit.s;
+  const s = golf.current(g.moves.map((m) => m.m).concat(g.pending ? [g.pending.m] : []));
+  golfCache.set(g.id, { key, s });
+  return s;
+}
 export function poolNow(g) {
   const key = `${g.moves.length}:${g.moves[g.moves.length - 1]?.m?.r?.h || ''}:${g.pending?.clientId || ''}`;
   const hit = poolCache.get(g.id);
@@ -58,10 +75,17 @@ export function statusText(g) {
   if (g.status === 'declined') return p1 === meId() ? `${first(p2)} said no this time` : 'Not played';
   if (g.status === 'cancelled') return 'Challenge taken back';
   if (g.status === 'active') {
-    if (g.pending) return g.kind === 'pool' ? 'Sending your shot…' : 'Sending your move…';
+    if (g.pending) return g.kind === 'pool' ? 'Sending your shot…' : g.kind === 'golf' ? 'Sending your putt…' : 'Sending your move…';
     const t = toMove(g);
     if (g.kind === 'pool' && t === meId() && poolNow(g).hand) return 'Your turn: ball in hand';
+    if (g.kind === 'golf') { const h = golfNow(g).hole + 1; return t === meId() ? `Your putt, hole ${h}` : `${first(t)}’s putt, hole ${h}`; }
     return t === meId() ? 'Your turn' : `${first(t)}’s turn`;
+  }
+  if (g.kind === 'golf' && g.result !== 'resign') { // the scores
+    const s = golfNow(g), a = golf.total(s, 1), b = golf.total(s, 2);
+    if (g.result === 'draw' || s.draw) return `A draw, ${a} each`;
+    const [w, l] = g.winner === g.first ? [a, b] : [b, a];
+    return g.winner === meId() ? `You won, ${w} to ${l}` : `${first(g.winner)} won, ${w} to ${l}`;
   }
   if (g.result === 'draw') return 'A draw';
   if (g.result === 'resign') { const loser = other(g, g.winner); return loser === meId() ? `You resigned. ${first(g.winner)} won` : `${first(loser)} resigned. ${who(g.winner)} won`; }
@@ -80,6 +104,7 @@ const tone = (g) => (myTurn(g) || (g.status === 'invited' && g.players[1] === me
 // ---------- the board ----------
 function boardHtml(g, { mini = false, drop = -1 } = {}) {
   if (g.kind === 'pool') return miniTable(poolNow(g)); // the full table is a canvas (poolview.js)
+  if (g.kind === 'golf') return miniCourse(golfNow(g)); // and the course (golfview.js)
   const s = boardOf(g);
   const win = new Set(s.line);
   const can = !mini && myTurn(g) && !c4.over(s);
@@ -111,6 +136,11 @@ function playerHtml(g, id) {
     const tag = won ? 'Won' : !grp ? 'Open table' : left ? `${left} left` : 'On the 8';
     return `<div class="g-player${turn ? ' turn' : ''}${won ? ' won' : ''}"><span class="pool-chip ${grp ? groupName(grp) : 'open'}" title="${grp ? groupName(grp) : 'Open table'}"></span>${avatar(u)}<span class="g-who"><b>${esc(who(id))}</b><span class="g-tag">${tag}</span></span></div>`;
   }
+  if (g.kind === 'golf') { // their ball's colour, strokes on this hole and in all
+    const s = golfNow(g), no = playerNo(g, id), k = golf.onHole(s, no);
+    const tag = won ? `Won with ${golf.total(s, no)}` : g.status === 'over' ? `${golf.total(s, no)} in all` : s.done[no - 1] ? (s.strokes[no - 1][s.hole] >= golf.MAX_STROKES && s.last?.picked && s.last.p === no ? 'Picked up' : 'Holed out') : `${k ? `${k} on this hole · ` : ''}${golf.total(s, no)} in all`;
+    return `<div class="g-player${turn ? ' turn' : ''}${won ? ' won' : ''}"><span class="golf-chip" style="--c:${BALL_COLOURS[no - 1]}"></span>${avatar(u)}<span class="g-who"><b>${esc(who(id))}</b><span class="g-tag">${tag}</span></span></div>`;
+  }
   return `<div class="g-player${turn ? ' turn' : ''}${won ? ' won' : ''}"><span class="disc ${pieceOf(g, id)}"></span>${avatar(u)}<span class="g-who"><b>${esc(who(id))}</b>${turn ? '<span class="g-tag">To play</span>' : won ? '<span class="g-tag">Won</span>' : ''}</span></div>`;
 }
 
@@ -131,7 +161,7 @@ function actionsHtml(g) {
 }
 
 // ---------- the game sheet ----------
-let sheet = null, sheetId = null, shownMoves = -1, poolView = null;
+let sheet = null, sheetId = null, shownMoves = -1, poolView = null, golfView = null;
 export function openGame(id) {
   const g = state.games.get(+id);
   if (!g) { // older than the list the app keeps: ask for it
@@ -140,7 +170,7 @@ export function openGame(id) {
   }
   if (sheet && !sheet.closed) sheet.close();
   sheetId = g.id; shownMoves = -1;
-  sheet = openSheet({ className: `game-sheet${g.kind === 'pool' ? ' pool' : ''}`, onClose: () => { poolView?.destroy(); poolView = null; sheet = null; sheetId = null; syncView(); } });
+  sheet = openSheet({ className: `game-sheet${g.kind === 'pool' ? ' pool' : g.kind === 'golf' ? ' golf' : ''}`, onClose: () => { stopAim(); poolView?.destroy(); poolView = null; golfView?.destroy(); golfView = null; sheet = null; sheetId = null; syncView(); } });
   sheet.body.addEventListener('click', onSheetClick);
   sheet.body.addEventListener('keydown', onBoardKey);
   renderSheet();
@@ -157,6 +187,40 @@ function sideHtml(g) {
         <div class="g-actions">${actionsHtml(g)}</div>`;
 }
 
+// Mini golf's scorecard: each hole's par and strokes, the hole being played marked
+function scorecardHtml(g) {
+  const s = golfNow(g), cell = (no, i) => (s.strokes[no - 1][i] == null ? '' : s.strokes[no - 1][i]);
+  const row = (id) => { const no = playerNo(g, id); return `<tr><th scope="row"><span class="golf-chip" style="--c:${BALL_COLOURS[no - 1]}"></span>${esc(who(id))}</th>${golf.HOLES.map((_, i) => `<td class="${i === s.hole && !golf.over(s) ? 'now' : ''}">${cell(no, i)}</td>`).join('')}<td class="sum">${golf.total(s, no)}</td></tr>`; };
+  return `<table class="golf-card"><caption class="sr-only">Scorecard</caption>
+    <thead><tr><th scope="col">Hole</th>${golf.HOLES.map((_, i) => `<th scope="col" class="${i === s.hole && !golf.over(s) ? 'now' : ''}">${i + 1}</th>`).join('')}<th scope="col" class="sum">All</th></tr>
+    <tr class="par"><th scope="row">Par</th>${golf.HOLES.map((h) => `<td>${h.par}</td>`).join('')}<td class="sum">${golf.PAR}</td></tr></thead>
+    <tbody>${row(g.first)}${row(second(g))}</tbody></table>`;
+}
+
+// Mini golf keeps its canvas between updates too (a putt may be playing back)
+function renderGolf(g) {
+  const watching = !isPlayer(g);
+  sheet.setHead(`<div class="grow"><h2>${esc(gameName(g))}</h2><div class="sub">${esc(first(g.players[0]))} and ${esc(first(g.players[1]))}, in ${esc(chatName(g.chat))}${watching ? ' · watching' : ''}</div></div>`);
+  if (!golfView || golfView.gameId !== g.id) {
+    golfView?.destroy();
+    sheet.body.innerHTML = `<div class="game-wrap golf"><div class="game-side"></div><div class="game-board golf-board"></div><div class="golf-score"></div></div>`;
+    golfView = createGolfView(sheet.body.querySelector('.golf-board'), {
+      onShoot: (shot) => {
+        aimLast = null; clearTimeout(aimTimer); clearTimeout(aimAlive);
+        const cur = state.games.get(g.id);
+        if (cur) op('game.move', { id: cur.id, seq: cur.moves.length, move: shot, clientId: newId() });
+      },
+      onAim: (v) => sendAim(g.id, v),
+      name: (no) => who(playerId(g, no)),
+      mine: (no) => playerId(g, no) === meId(),
+    });
+    golfView.gameId = g.id;
+  }
+  sheet.body.querySelector('.game-side').innerHTML = sideHtml(g);
+  sheet.body.querySelector('.golf-score').innerHTML = g.status === 'invited' ? '' : scorecardHtml(g); // under the course, so the course comes first on a phone
+  golfView.update(g, { me: playerNo(g, meId()), myTurn: myTurn(g) });
+}
+
 // Pool keeps its canvas between updates (a shot may be playing back); only the words around it change
 function renderPool(g) {
   const watching = !isPlayer(g);
@@ -166,9 +230,11 @@ function renderPool(g) {
     sheet.body.innerHTML = `<div class="game-wrap pool"><div class="game-side"></div><div class="game-board pool-board"></div></div>`;
     poolView = createPoolView(sheet.body.querySelector('.pool-board'), {
       onShoot: (shot) => {
+        aimLast = null; clearTimeout(aimTimer); clearTimeout(aimAlive); // the shot itself shows them the rest
         const cur = state.games.get(g.id);
         if (cur) op('game.move', { id: cur.id, seq: cur.moves.length, move: shot, clientId: newId() });
       },
+      onAim: (v) => sendAim(g.id, v),
       onMismatch: reportMismatch,
       name: (no) => who(playerId(g, no)),
       mine: (no) => playerId(g, no) === meId(),
@@ -178,6 +244,40 @@ function renderPool(g) {
   sheet.body.querySelector('.game-side').innerHTML = sideHtml(g);
   poolView.update(g, { me: playerNo(g, meId()), myTurn: myTurn(g) });
 }
+
+// ---------- live aiming (1.10) ----------
+// While it's my shot, where I'm aiming goes to everyone with the game open, about 12 times a second at
+// most, and again every few seconds while I hold still (so they know I'm still there). Nothing is
+// stored: it's only for watching. Closing the game tells them I've gone.
+const AIM_MS = 80, AIM_ALIVE_MS = 4000;
+let aimLast = null, aimSentAt = 0, aimTimer = 0, aimAlive = 0, aimGame = null;
+function sendAim(id, v) {
+  aimGame = id; aimLast = v;
+  const wait = AIM_MS - (Date.now() - aimSentAt);
+  if (wait <= 0) flushAim();
+  else if (!aimTimer) aimTimer = setTimeout(flushAim, wait);
+}
+function flushAim() {
+  clearTimeout(aimTimer); aimTimer = 0;
+  if (!aimLast || aimGame == null || document.hidden) return;
+  aimSentAt = Date.now();
+  wsSend({ t: 'gameaim', id: aimGame, ...aimLast });
+  clearTimeout(aimAlive);
+  aimAlive = setTimeout(() => { const v = poolView || golfView; if (v && sheetId === aimGame && !v.busy) flushAim(); }, AIM_ALIVE_MS);
+}
+function stopAim() {
+  clearTimeout(aimTimer); clearTimeout(aimAlive); aimTimer = aimAlive = 0;
+  if (aimLast && aimGame != null) wsSend({ t: 'gameaim', id: aimGame, gone: true });
+  aimLast = null; aimGame = null;
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) { if (aimLast && aimGame != null) wsSend({ t: 'gameaim', id: aimGame, gone: true }); } else flushAim(); });
+on('gameaim', (m) => {
+  const g = state.games.get(m.id);
+  const v = poolView || golfView;
+  if (!v || sheetId !== m.id || !g || m.by === meId() || g.status !== 'active') return;
+  if (!m.gone && toMove(g) !== m.by) return; // only the player whose shot it is
+  v.remote(m);
+});
 
 // A line in the developer console's App errors, like the app's own error reports (up to 10 a session)
 let logged = 0;
@@ -196,6 +296,7 @@ function renderSheet() {
   const g = state.games.get(sheetId);
   if (!sheet || !g) return;
   if (g.kind === 'pool') return renderPool(g);
+  if (g.kind === 'golf') return renderGolf(g);
   const n = g.moves.length + (g.pending ? 1 : 0);
   const s = boardOf(g);
   const drop = shownMoves >= 0 && n === shownMoves + 1 ? s.last : -1; // animate only the newest piece, not a whole resync
@@ -255,6 +356,7 @@ function syncView() {
 document.addEventListener('visibilitychange', syncView);
 on('state', () => { lastView = undefined; syncView(); });
 
+on('solo', () => { if (lobby && !lobby.closed) renderLobby(); if (picker && !picker.closed) renderPicker(); });
 on('games', (d) => {
   const shown = sheetId && state.games.get(sheetId);
   if (sheet && shown && (!d?.id || d.id === sheetId || d.id === shown.rematchId || d.id === shown.rematchOf)) renderSheet();
@@ -275,7 +377,7 @@ let lobby = null, lobbyChat = null, picking = false;
 export function openLobby(chat = 'trip') {
   if (lobby && !lobby.closed) lobby.close();
   lobbyChat = chat; picking = false;
-  lobby = openSheet({ title: 'Games', sub: `In ${chatName(chat)}. Anyone in this chat can watch.`, className: 'games-sheet', onClose: () => { lobby = null; } });
+  lobby = openSheet({ title: 'Games', sub: watchLine(chat), className: 'games-sheet', onClose: () => { lobby = null; } });
   lobby.body.addEventListener('click', onLobbyClick);
   renderLobby();
 }
@@ -303,12 +405,13 @@ function renderLobby() {
   const online = new Set(state.online || []);
   lobby.body.innerHTML = `
     <section class="g-new">
-      ${picking ? `<h3>Who do you want to play ${picking === 'pool' ? 'pool' : 'Connect 4'} with?</h3>
+      ${picking ? `<h3>Who do you want to play ${PLAY_WITH[picking] || 'this'} with?</h3>
         ${others.length ? `<div class="g-pick">${others.map((u) => `<button class="g-pick-btn" data-vs="${u.id}">${avatar(u)}<span class="grow">${esc(u.name)}</span>${online.has(u.id) ? '<span class="tag">Online</span>' : ''}</button>`).join('')}</div>` : '<p class="help">Nobody else is in this chat yet.</p>'}
         <button class="btn" data-pick-cancel>Cancel</button>`
       : `<h3>Challenge someone to</h3><div class="g-kinds">${Object.entries(NAMES).map(([k, n]) => `<button class="btn primary" data-pick="${k}" ${others.length ? '' : 'disabled'}>${icon('game')}${n}</button>`).join('')}</div>`}
     </section>
     ${groups.filter(([, gs]) => gs.length).map(([title, gs]) => `<section class="g-sec"><h3>${title}</h3>${gs.map(rowHtml).join('')}</section>`).join('')}
+    ${picking ? '' : soloHtml()}
     ${results.length ? `<section class="g-sec"><h3>Recent results</h3><ul class="g-results">${results.map((g) => `<li><button data-open="${g.id}"><span class="grow">${esc(resultLine(g))}</span><time>${esc(ago(g.endedAt || g.updatedAt))}</time></button></li>`).join('')}</ul></section>` : ''}
     ${!list.length && !picking ? '<p class="help g-empty">No games here yet. Challenge someone, and everyone in this chat can watch.</p>' : ''}
     ${picking ? '' : '<p class="g-check"><button class="btn ghost small" data-pool-check>Check pool on this phone</button></p>'}`;
@@ -324,11 +427,78 @@ async function onLobbyClick(e) {
   if (pick) { picking = pick.dataset.pick || 'c4'; return renderLobby(); }
   if (e.target.closest('[data-pick-cancel]')) { picking = false; return renderLobby(); }
   if (e.target.closest('[data-pool-check]')) return (await import('./poolcheck.js')).openPoolCheck();
+  if (e.target.closest('[data-temari]')) { lobby.close(); return openTemari(); }
   const vs = e.target.closest('[data-vs]');
   if (vs) { const kind = picking || 'c4'; lobby.close(); return challenge(+vs.dataset.vs, lobbyChat, kind); }
   const o = e.target.closest('[data-open]');
   if (o) openGame(+o.dataset.open);
 }
+
+// One-player games: Temari, with my best and the top of the trip leaderboard
+function soloHtml() {
+  const list = state.solo?.temari || [];
+  const mine = list.find((r) => r.userId === meId());
+  return `<section class="g-sec g-solo"><h3>On your own</h3>
+    <div class="g-solo-row"><span class="tm-icon" aria-hidden="true"></span>
+      <span class="grow"><b>Temari</b><span class="g-row-status">${mine ? `Your best: ${mine.best.toLocaleString('en-US')}${list[0]?.userId === meId() ? ', the trip record' : ''}` : 'Clear the chain of thread balls before it reaches the torii.'}</span></span>
+      <button class="btn primary small" data-temari>${icon('play')}Play</button></div>
+    ${list.length ? `<details class="g-solo-board"><summary>Trip leaderboard</summary>${temariBoard(10)}</details>` : ''}
+  </section>`;
+}
+
+// ---------- the game button by the message box (1.10) ----------
+// Like iMessage's apps: pick a game, then who to play, and the challenge goes into this conversation.
+let picker = null, pickerChat = null, pickerKind = null;
+export function openPicker(chat) {
+  if (picker && !picker.closed) picker.close();
+  pickerChat = chat; pickerKind = null;
+  picker = openSheet({ title: 'Play a game', sub: watchLine(chat), className: 'games-sheet g-picker', onClose: () => { picker = null; } });
+  picker.body.addEventListener('click', onPickerClick);
+  renderPicker();
+}
+function renderPicker() {
+  const c = state.chats.find((x) => x.id === pickerChat);
+  const others = (c?.members || []).filter((id) => id !== meId()).map(userById).filter(Boolean).sort((a, b) => a.name.localeCompare(b.name));
+  const online = new Set(state.online || []);
+  if (pickerKind) {
+    picker.body.innerHTML = `<section class="g-new"><h3>Who do you want to play ${PLAY_WITH[pickerKind] || 'this'} with?</h3>
+      ${others.length ? `<div class="g-pick">${others.map((u) => `<button class="g-pick-btn" data-vs="${u.id}">${avatar(u)}<span class="grow">${esc(u.name)}</span>${online.has(u.id) ? '<span class="tag">Online</span>' : ''}</button>`).join('')}</div>` : '<p class="help">Nobody else is in this chat yet.</p>'}
+      <button class="btn" data-back>Back</button></section>`;
+    return;
+  }
+  const best = (state.solo?.temari || []).find((r) => r.userId === meId())?.best;
+  picker.body.innerHTML = `<div class="g-tiles">
+      <button class="g-tile" data-kind="c4" ${others.length ? '' : 'disabled'}><span class="g-tile-art c4" aria-hidden="true"><i></i><i></i><i></i><i></i></span><b>Connect 4</b><span>Two players</span></button>
+      <button class="g-tile" data-kind="pool" ${others.length ? '' : 'disabled'}><span class="g-tile-art pool" aria-hidden="true"><i></i></span><b>Pool</b><span>Two players</span></button>
+      <button class="g-tile" data-kind="golf" ${others.length ? '' : 'disabled'}><span class="g-tile-art golf" aria-hidden="true"><i></i></span><b>Mini golf</b><span>Two players</span></button>
+      <button class="g-tile" data-temari><span class="g-tile-art temari" aria-hidden="true"></span><b>Temari</b><span>${best ? `Your best ${best.toLocaleString('en-US')}` : 'On your own'}</span></button>
+    </div>
+    ${others.length ? '' : '<p class="help">Two-player games need someone else in this chat.</p>'}
+    <button class="btn ghost g-all" data-all>${icon('game')}All games in this chat${waitingOnMe(pickerChat) ? ` <span class="games-badge num">${waitingOnMe(pickerChat)}</span>` : ''}</button>`;
+}
+function onPickerClick(e) {
+  const k = e.target.closest('[data-kind]');
+  if (k && !k.disabled) { pickerKind = k.dataset.kind; return renderPicker(); }
+  if (e.target.closest('[data-back]')) { pickerKind = null; return renderPicker(); }
+  if (e.target.closest('[data-temari]')) { picker.close(); return openTemari(); }
+  if (e.target.closest('[data-all]')) { const ch = pickerChat; picker.close(); return openLobby(ch); }
+  const vs = e.target.closest('[data-vs]');
+  if (vs) { const ch = pickerChat, kind = pickerKind; picker.close(); return challenge(+vs.dataset.vs, ch, kind); }
+}
+
+// ---------- a new trip record in a one-player game: its card in the trip chat ----------
+export function soloCardHtml(m) {
+  return `<div class="game-card solo" data-solo="temari"><span class="g-card-icon tm-icon" aria-hidden="true"></span>
+    <span class="grow"><b>${esc(m.text || 'A new Temari record')}</b><span class="g-card-btns"><button class="btn small primary" data-solo-play>${icon('play')}Play Temari</button></span></span></div>`;
+}
+export function onSoloCardClick(e) {
+  if (!e.target.closest('.game-card.solo')) return false;
+  openTemari();
+  return true;
+}
+
+export const currentPoolView = () => poolView; // tests and the developer console
+export const currentGolfView = () => golfView;
 
 // Games waiting on me (your turn, or a challenge to answer), for badges
 export const waitingOnMe = (chat) => gamesIn(chat).filter((g) => myTurn(g) || (g.status === 'invited' && g.players[1] === meId())).length;

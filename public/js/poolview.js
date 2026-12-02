@@ -81,7 +81,7 @@ const fairFirst = (s, me, n) => {
   return P.onTheEight(s, me) ? n === 8 : P.groupOfBall(n) === g;
 };
 
-export function createPoolView(root, { onShoot, onMismatch, name = (p) => `Player ${p}`, mine = () => false } = {}) {
+export function createPoolView(root, { onShoot, onAim, onMismatch, name = (p) => `Player ${p}`, mine = () => false } = {}) {
   root.innerHTML = `
     <div class="pool-stage">
       <div class="pool-stick off" data-stick role="slider" tabindex="0" aria-orientation="vertical" aria-valuemin="0" aria-valuemax="${P.MAX_POWER}" aria-valuenow="0"
@@ -134,15 +134,35 @@ export function createPoolView(root, { onShoot, onMismatch, name = (p) => `Playe
   let anim = null;    // { frames, t0, at }: at = the last frame drawn (balls have turned up to it)
   let aim = 0, power = 50, pull = 0, spin = [0, 0], place = null, prepared = -1, warn = '';
   let drag = null, stickDrag = null, wheelDrag = null;
+  // 1.10: the other player's aim as it happens, for their opponent and anyone watching. remote is the
+  // latest from the server ({ n, a, p, s, c, at }); seen is what's drawn, easing towards it.
+  let remote = null, seen = null, easing = 0, sentKey = '';
   const fingers = new Set();
   let lay = null, raf = 0, destroyed = false;
 
   // ---------- layout: which way round, and how big ----------
+  const CONTROLS_ROOM = 52; // the spin ball and aim wheel (44 px) and the gap above them
   function measure() {
     const maxW = Math.max(160, (stage.clientWidth || root.clientWidth || 320) - STICK_W - 6);
     const short = matchMedia('(orientation: landscape) and (max-height: 520px)').matches;
     const vh = window.visualViewport?.height || innerHeight;
-    const maxH = Math.max(170, short ? vh - 116 : vh - 300); // room for the players above and the controls below
+    let maxH = Math.max(170, short ? vh - 116 : vh - 300); // room for the players above and the controls below
+    // In a sheet, measure that room instead: the tallest the sheet can be, less its header and everything in it
+    // but the table. The fixed allowance left the spin ball and aim wheel under the bottom edge on 667 px phones
+    // (2.0). It's the sheet's maximum, not its height now, since the sheet grows to fit the table.
+    // What has to fit is the table and its controls; the hint under them can scroll into view.
+    const sheetEl = root.closest?.('.sheet'), body = root.closest?.('.sheet-body');
+    if (!short && sheetEl && body && stage.offsetHeight) {
+      const tallest = Math.min(parseFloat(getComputedStyle(sheetEl).maxHeight) || vh, vh);
+      const chrome = sheetEl.offsetHeight - body.clientHeight;  // its header, footer and padding
+      const top = body.getBoundingClientRect().top - body.scrollTop;
+      // players, turn, table, spin and aim. Hidden while it isn't your turn: keep their room anyway, so the
+      // table doesn't change size every time the turn passes.
+      const under = root.querySelector('.pool-under');
+      const toControls = controls.hidden ? (under ? under.getBoundingClientRect().bottom - top : 0) + CONTROLS_ROOM : controls.getBoundingClientRect().bottom - top;
+      const room = Math.floor(tallest - chrome - (toControls - stage.offsetHeight) - 12);
+      if (room > 0) maxH = Math.max(170, Math.min(maxH, room));
+    }
     const ow = TL + 2 * M, oh = TW + 2 * M;
     const kh = Math.min(maxW / ow, maxH / oh), kv = Math.min(maxW / oh, maxH / ow);
     const vertical = kv > kh * 1.1;
@@ -266,10 +286,12 @@ export function createPoolView(root, { onShoot, onMismatch, name = (p) => `Playe
     if (!s) return;
     const b = frame || s.b;
     const live = interactive();
+    const them = !live && !frame ? watched() : null;
     const pos = [];
     for (let n = 0; n < 16; n++) {
       let x = b[2 * n], y = b[2 * n + 1];
       if (n === 0 && !frame && live && s.hand && place) [x, y] = place;
+      else if (n === 0 && them && s.hand && them.c) [x, y] = them.c;
       if (x >= 0) pos.push([n, x / U, y / U]);
     }
     // Shadows fall to the bottom right of the screen, whichever way the table is drawn
@@ -289,11 +311,53 @@ export function createPoolView(root, { onShoot, onMismatch, name = (p) => `Playe
       const [sx, sy] = toScreen(x, y);
       c.drawImage(balls.picture(n, size, lay.vertical), Math.round(sx * dpr - size / 2), Math.round(sy * dpr - size / 2));
     }
-    if (live && !frame) drawAim(c, s);
+    if (live && !frame) { drawAim(c, s, { aim, pull, spin, place, me: info.me }); tellAim(s); }
+    else if (them) drawAim(c, s, { aim: them.a, pull: them.p, spin: them.s, place: them.c, me: s.next, faint: true });
   }
 
-  function cueAt(s) {
-    if (s.hand && place) return { x: place[0] / U, y: place[1] / U };
+  // ---------- live aiming (1.10) ----------
+  // Mine goes out whenever it changes (games.js throttles it). Theirs is drawn only between shots, for
+  // the table as I have it, and fades if they've gone quiet (left the game, lost signal).
+  function tellAim(s) {
+    if (!onAim) return;
+    const v = { n: shown.n, a: Math.round(aim * 1e4) / 1e4, p: pull, s: spin.slice(), c: s.hand && place ? place.slice() : null };
+    const key = JSON.stringify(v);
+    if (key === sentKey) return;
+    sentKey = key;
+    onAim(v);
+  }
+  const QUIET_MS = 12000;
+  function watched() {
+    const s = shown?.s;
+    if (!remote || !seen || anim || local || !s || P.over(s) || remote.n !== shown.n || Date.now() - remote.at > QUIET_MS) return null;
+    return seen;
+  }
+  const wrapA = (a) => { while (a > Math.PI) a -= TAU; while (a < -Math.PI) a += TAU; return a; };
+  function ease() {
+    easing = 0;
+    if (!remote || !seen || destroyed) return;
+    const k = reduce.matches ? 1 : 0.35;
+    const da = wrapA(remote.a - seen.a), dp = remote.p - seen.p;
+    seen.a = Math.abs(da) < 1e-4 ? remote.a : wrapA(seen.a + da * k);
+    seen.p = Math.abs(dp) < 0.5 ? remote.p : seen.p + dp * k;
+    seen.s = remote.s; seen.c = remote.c;
+    if (!anim) draw();
+    if (seen.a !== remote.a || seen.p !== remote.p) easing = requestAnimationFrame(ease);
+  }
+  // From the server: where the player to move is aiming
+  function setRemote(v) {
+    if (!v || v.gone) { remote = null; seen = null; if (!anim) draw(); return; }
+    const fresh = !remote || remote.n !== v.n || !seen;
+    remote = { n: v.n, a: +v.a || 0, p: +v.p || 0, s: Array.isArray(v.s) ? v.s : [0, 0], c: Array.isArray(v.c) ? v.c : null, at: Date.now() };
+    if (fresh) seen = { ...remote };
+    if (!easing) easing = requestAnimationFrame(ease);
+    clearTimeout(quietTimer);
+    quietTimer = setTimeout(() => { if (!anim) draw(); }, QUIET_MS + 50); // fade out if nothing more comes
+  }
+  let quietTimer = 0;
+
+  function cueAt(s, at = place) {
+    if (s.hand && at) return { x: at[0] / U, y: at[1] / U };
     return P.onTable(s.b, 0) ? { x: s.b[0] / U, y: s.b[1] / U } : null;
   }
   // Where the aim line meets the first ball or cushion (display only: plain floating point is fine here)
@@ -315,10 +379,13 @@ export function createPoolView(root, { onShoot, onMismatch, name = (p) => `Playe
     if (rail < best) return { t: Math.max(0, rail), ball: -1, bounce: tx < ty ? [-dx, dy] : [dx, -dy] };
     return { t: best, ball: hit };
   }
-  function drawAim(c, s) {
-    const cue = cueAt(s);
+  // v: { aim, pull, spin, place, me } — mine, or the other player's when watching (faint: no foul colours)
+  function drawAim(c, s, v) {
+    const { aim, pull, spin, place } = v;
+    const cue = cueAt(s, place);
     if (!cue) return;
     transform(c);
+    if (v.faint) c.globalAlpha = 0.85;
     const dx = Math.cos(aim), dy = Math.sin(aim);
     if (s.hand && place && !P.placeOk(s, place[0], place[1])) {
       c.strokeStyle = '#ff6b5e'; c.lineWidth = 0.22;
@@ -332,7 +399,7 @@ export function createPoolView(root, { onShoot, onMismatch, name = (p) => `Playe
     c.strokeStyle = 'rgba(255, 255, 255, .8)'; c.lineWidth = 0.1; c.setLineDash([0.5, 0.45]);
     c.beginPath(); c.moveTo(cue.x + dx, cue.y + dy); c.lineTo(gx, gy); c.stroke();
     c.setLineDash([]);
-    const fair = hit.ball < 0 || fairFirst(s, info.me, hit.ball);
+    const fair = hit.ball < 0 || fairFirst(s, v.me, hit.ball);
     c.strokeStyle = fair ? 'rgba(255, 255, 255, .9)' : '#ff8a7a'; c.lineWidth = 0.1;
     c.fillStyle = 'rgba(255, 255, 255, .12)';
     c.beginPath(); c.arc(gx, gy, 1, 0, TAU); c.fill(); c.stroke();
@@ -369,6 +436,7 @@ export function createPoolView(root, { onShoot, onMismatch, name = (p) => `Playe
     c.moveTo(tx0 + px * 0.17, ty0 + py * 0.17); c.lineTo(tx0 - px * 0.17, ty0 - py * 0.17);
     c.lineTo(tx0 - dx * len - px * 0.36, ty0 - dy * len - py * 0.36); c.lineTo(tx0 - dx * len + px * 0.36, ty0 - dy * len + py * 0.36);
     c.closePath(); c.fill();
+    c.globalAlpha = 1;
   }
 
   // ---------- playing back a shot ----------
@@ -735,9 +803,11 @@ export function createPoolView(root, { onShoot, onMismatch, name = (p) => `Playe
     get spin() { return spin.slice(); },
     get place() { return place?.slice() || null; },
     get turns() { return balls.turns; }, // how each ball is turned (tests)
+    remote: setRemote,
+    get watching() { const w = watched(); return w ? { a: w.a, p: w.p, s: w.s.slice(), c: w.c?.slice() || null } : null; }, // tests
     destroy() {
       destroyed = true;
-      cancelAnimationFrame(raf);
+      cancelAnimationFrame(raf); cancelAnimationFrame(easing); clearTimeout(quietTimer);
       ro.disconnect();
       window.visualViewport?.removeEventListener('resize', onViewport);
       removeEventListener('orientationchange', onViewport);

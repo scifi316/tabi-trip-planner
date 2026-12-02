@@ -11,6 +11,7 @@
 // snaps to it and reports the difference to the developer console.
 import * as connect4 from '../public/js/games/connect4.js';
 import * as pool from '../public/js/games/pool.js';
+import * as golf from '../public/js/games/golf.js';
 
 // What each kind of game needs: read a move from a phone, the game so far, whose turn it is, why a move
 // isn't allowed, the game after a move, what to store, and how it ends. Players are 1 (who moves first)
@@ -46,6 +47,18 @@ export const GAME_KINDS = {
     }),
     // Why the game ended, from the side of the player who took the last shot
     ending: (s) => ({ eight: 'potted the 8', 'eight-early': 'potted the 8 too early', 'eight-foul': 'fouled on the 8' })[s.why] || '',
+  },
+  // Mini golf (2.1): six holes, turns by putt, fewest strokes wins
+  golf: {
+    name: 'Mini golf', rules: golf,
+    parse: (m) => golf.parse(m),
+    state: (moves) => golf.current(moves.map((x) => x.m)),
+    next: (s) => s.next,
+    illegal: (s, shot) => (shot ? golf.illegal(s, shot) : 'That putt isn’t allowed.'),
+    play: (s, shot) => golf.play(s, shot),
+    store: (shot) => golf.stored(shot),
+    over: (s) => golf.over(s),
+    winner: (s) => s.winner,
   },
 };
 const OPEN = ['invited', 'active'];
@@ -125,7 +138,7 @@ export function createGames({ db, now = Date.now, chat, nameOf, isActive, sendTo
     const recent = db.prepare('SELECT COUNT(*) n FROM games WHERE p1 = ? AND created_at > ?').get(user.id, now() - 3600e3).n;
     if (recent >= CREATE_RATE) fail('That’s a lot of games. Wait a while before starting another.');
     const g = insert(user, { kind, chatId, opponent: opp, first: user.id, clientId: cid });
-    tellAbout(g, opp, `${user.name} challenged you to ${GAME_KINDS[kind].name} in ${where(chatId)}`, user.id);
+    tellAbout(g, opp, `${user.name} challenged you to ${GAME_KINDS[kind].name}${chat.dmOther(chatId, opp) ? '' : ` in ${where(chatId)}`}`, user.id);
     return publish(g);
   }
 
@@ -228,6 +241,22 @@ export function createGames({ db, now = Date.now, chat, nameOf, isActive, sendTo
     return fresh;
   }
 
+  // 1.10: live aiming. A player's aim between shots goes to everyone with the game open who can watch
+  // it. Not stored, and nothing else in it: only numbers, clamped to the table.
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.round(+v || 0)));
+  function aim(user, msg) {
+    const g = get(msg?.id);
+    if (!g || !['pool', 'golf'].includes(g.kind) || g.status !== 'active' || !isPlayer(g, user.id)) return null; // golf too (2.1)
+    if (msg.gone) return { g, out: { t: 'gameaim', id: g.id, by: user.id, gone: true } };
+    const a = +msg.a;
+    if (!Number.isFinite(a) || !Number.isInteger(msg.n) || msg.n < 0 || msg.n > 400) return null;
+    const out = { t: 'gameaim', id: g.id, by: user.id, n: msg.n, a: Math.round(Math.max(-Math.PI, Math.min(Math.PI, a)) * 1e4) / 1e4,
+      p: clamp(msg.p, 0, pool.MAX_POWER), s: Array.isArray(msg.s) ? [clamp(msg.s[0], -pool.SPIN_MAX, pool.SPIN_MAX), clamp(msg.s[1], -pool.SPIN_MAX, pool.SPIN_MAX)] : [0, 0],
+      c: g.kind === 'pool' && Array.isArray(msg.c) ? [clamp(msg.c[0], 0, pool.L), clamp(msg.c[1], 0, pool.W)] : null };
+    return { g, out };
+  }
+  const canWatchGame = (userId, g) => canWatch(userId, g);
+
   function view(userId, id) {
     const g = get(id);
     if (!g || !canWatch(userId, g)) fail('That game isn’t in any of your chats.');
@@ -241,5 +270,5 @@ export function createGames({ db, now = Date.now, chat, nameOf, isActive, sendTo
   }
 
   const stats = () => db.prepare(`SELECT COUNT(*) n, SUM(status = 'active') active, SUM(status = 'invited') invited, SUM(status = 'over') over FROM games`).get();
-  return { create, accept, decline, cancel, move, resign, rematch, view, listFor, stats, OPEN };
+  return { create, accept, decline, cancel, move, resign, rematch, view, listFor, stats, aim, canWatchGame, OPEN };
 }

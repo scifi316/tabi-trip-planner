@@ -14,6 +14,7 @@ import { openPlace, selectedPlaceId } from './place.js';
 import { openAddOne, openImport } from './add.js';
 import { myPosition, locateOnce, setFollowGps } from './location.js';
 import { planMotion } from './cluster-motion.js';
+import { HOLD_MS, holdMoved, isRightClick } from './presshold.js';
 import { initLeaveCard } from './legs.js';
 import { initMeetCard, openMeetup, meetupById } from './meetups.js';
 import { clock } from './leaveby.js';
@@ -850,9 +851,18 @@ function setStripHeight() {
 }
 
 // ---------- long press to drop a pin ----------
+// The finger may wobble a little while holding (see presshold.js), and a ring grows under it so you can
+// see the hold working.
 function setupLongPress() {
-  let timer = null, start = null;
-  const cancel = () => { clearTimeout(timer); timer = null; };
+  let timer = null, start = null, ring = null, lastTouch = 0;
+  const cancel = () => { clearTimeout(timer); timer = null; start = null; ring?.remove(); ring = null; };
+  const showRing = (pt) => {
+    ring = document.createElement('div');
+    ring.className = 'press-ring';
+    ring.style.left = `${pt.x}px`; ring.style.top = `${pt.y}px`;
+    ring.style.setProperty('--hold', `${HOLD_MS}ms`);
+    map.getContainer().append(ring);
+  };
   const drop = async (lngLat) => {
     const item = { name: '', lat: lngLat.lat, lng: lngLat.lng };
     navigator.vibrate?.(15);
@@ -868,16 +878,20 @@ function setupLongPress() {
     } catch { /* offline: keep the plain pin */ }
   };
   map.on('touchstart', (e) => {
-    if (e.originalEvent.touches.length !== 1) return cancel();
+    lastTouch = Date.now();
+    cancel();
+    if (e.originalEvent.touches.length !== 1) return; // a pinch, not a hold
     start = e.point;
-    const ll = e.lngLat;
-    timer = setTimeout(() => { timer = null; drop(ll); }, 550);
+    const ll = e.lngLat; // where the finger went down, even if the map has crept a few px since
+    showRing(start);
+    timer = setTimeout(() => { timer = null; ring?.remove(); ring = null; drop(ll); }, HOLD_MS);
   });
-  map.on('touchmove', (e) => { if (timer && start && (Math.abs(e.point.x - start.x) > 10 || Math.abs(e.point.y - start.y) > 10)) cancel(); });
+  map.on('touchmove', (e) => { if (timer && start && holdMoved(start, e.point)) cancel(); });
   map.on('touchend', cancel);
   map.on('touchcancel', cancel);
-  map.on('movestart', (e) => { if (e.originalEvent) cancel(); });
-  map.on('contextmenu', (e) => { if (!('ontouchstart' in window)) drop(e.lngLat); });
+  // Right-click drops a pin with a mouse. A touchscreen laptop counts too: only a contextmenu that comes
+  // straight after a touch is the phone's own long press (the timer above handles that one).
+  map.on('contextmenu', (e) => { if (isRightClick(lastTouch)) drop(e.lngLat); });
 }
 
 // ---------- search ----------

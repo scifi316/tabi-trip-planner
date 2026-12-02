@@ -17,6 +17,7 @@ import { imageSize } from './images.js';
 import { createPusher } from './push.js';
 import { createChat, isKlipyMedia } from './chat.js';
 import { createGames } from './games.js';
+import { createSolo } from './solo.js';
 import { APK_MAX, appInfo, assetLinks } from './apk.js';
 import { COLORS, isColor } from './colors.js';
 
@@ -400,6 +401,7 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
       meetups: meetups.listFor(me.id),
       chats: chat.listFor(me.id),
       games: games.listFor(me.id),
+      solo: solo.boards(),
       expenses: db.prepare('SELECT * FROM expenses WHERE deleted_at IS NULL').all().map(expenseRow).filter((e) => canSeeExpense(me, e)),
       locations: listLocations(),
       online: onlineIds(),
@@ -1436,6 +1438,11 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
     viewersOf: (id) => new Set([...clients].filter((c) => c.visible !== false && c.gameOpen === id).map((c) => c.user.id)),
     notifier: { notify: (...a) => notifier.notify(...a) },
   });
+  // One-player games (1.10): scores, the trip leaderboard, record cards in the trip chat
+  const solo = createSolo({
+    db, now, chat, nameOf: (id) => nameOf(id), activeIds: () => activeUsers().map((u) => u.id),
+    sendToUsers: (ids, msg) => { const set = new Set(ids); const data = JSON.stringify(msg); for (const c of clients) if (set.has(c.user.id)) sendTo(c, data); },
+  });
   const notifier = createNotifier({ db, deliver: (userId, item, unread) => {
     let onScreen = false;
     for (const c of clients) if (c.user.id === userId) { sendTo(c, { t: 'notif', item, unread }); if (c.visible !== false) onScreen = true; }
@@ -1511,6 +1518,16 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
         if (msg.t === 'meetview') { client.meetView = new Set((Array.isArray(msg.ids) ? msg.ids : []).slice(0, 10).map(String)); return; } // meet-up banners on screen
         if (msg.t === 'chatview') { client.chatOpen = typeof msg.chat === 'string' ? msg.chat.slice(0, 80) : null; return; } // which chat is open (no notifications for it)
         if (msg.t === 'gameview') { client.gameOpen = Number.isInteger(msg.id) ? msg.id : null; return; } // which game is on screen (no turn notifications for it)
+        if (msg.t === 'gameaim') { // 1.10: where a pool player is aiming, to everyone with that game open (at most ~20 a second)
+          const t = Date.now();
+          if (!msg.gone && t - (client.aimAt || 0) < 45) return;
+          client.aimAt = t;
+          const r = games.aim(client.user, msg);
+          if (!r) return;
+          const raw = JSON.stringify(r.out);
+          for (const c of clients) if (c !== client && c.gameOpen === r.g.id && c.ws.readyState === 1 && games.canWatchGame(c.user.id, r.g)) c.ws.send(raw);
+          return;
+        }
         if (msg.t === 'device') { // Ready for Japan: this phone's own checks (home screen, notifications, offline maps)
           const fresh = db.prepare('SELECT * FROM users WHERE id = ? AND removed_at IS NULL').get(client.user.id);
           if (fresh && saveDevice(fresh, msg, client.ua)) { client.deviceId = String(msg.id); readyChanged(); }
@@ -2242,6 +2259,7 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
       case 'game.resign': return { ok: true, g: games.resign(user, d.id) };
       case 'game.rematch': return { ok: true, g: games.rematch(user, d.id) };
       case 'game.get': return { ok: true, g: games.view(user.id, d.id) };
+      case 'solo.score': return solo.submit(user, d);
       case 'stay.save': {
         const s = d.stay || {};
         if (!/^[\w-]{6,64}$/.test(String(s.id || ''))) fail('Bad stay id');
