@@ -215,6 +215,9 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
   function removeMember(target, by) {
     auth.revokeUser(target.id);
     db.prepare('UPDATE users SET removed_at = ?, removed_by = ?, share_location = 0, owntracks_token = NULL, is_admin = 0 WHERE id = ?').run(now(), by?.id ?? null, target.id);
+    // The places they voted on, before their votes go, so each of those is sent again (#53): a place where
+    // they were the only voter has no votes left and would otherwise keep showing theirs until a reload
+    const voted = db.prepare('SELECT DISTINCT place_id FROM votes WHERE user_id = ?').all(target.id).map((r) => r.place_id);
     db.prepare('DELETE FROM votes WHERE user_id = ?').run(target.id);
     db.prepare('DELETE FROM locations WHERE user_id = ?').run(target.id);
     db.prepare('DELETE FROM subgroup_members WHERE user_id = ?').run(target.id);
@@ -223,7 +226,7 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
     broadcast({ t: 'users', users: listUsers() });
     broadcast({ t: 'loc', userId: target.id, loc: null });
     broadcastGroups();
-    for (const id of db.prepare('SELECT DISTINCT place_id FROM votes').all().map((r) => r.place_id)) broadcastPlace(id); // vote counts changed
+    for (const id of voted) broadcastPlace(id); // their votes are gone
   }
   function makeResetLink(target, createdBy) {
     const token = newToken();
@@ -308,7 +311,23 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
     for (const c of clients) if (c.user.is_admin) sendTo(c, `{"t":"ready","list":${json}}`);
   }
   const userCount = () => db.prepare('SELECT COUNT(*) n FROM users').get().n;
+  // People in the trip now: former members (removed or left, kept since 1.5) don't count towards a majority (#47)
+  const memberCount = () => db.prepare('SELECT COUNT(*) n FROM users WHERE removed_at IS NULL').get().n;
   const userIdSet = () => new Set(db.prepare('SELECT id FROM users').all().map((u) => u.id));
+  const activeIdSet = () => new Set(db.prepare('SELECT id FROM users WHERE removed_at IS NULL').all().map((u) => u.id));
+  // Someone is in one subgroup at a time (#52): adding them to one takes them out of any other whose days
+  // overlap. A subgroup without dates overlaps every other, as in the subgroup editor. Returns who moved,
+  // and from where. Call inside the save's transaction.
+  function leaveOverlapping(groupId, start, end, userIds) {
+    if (!userIds.length) return [];
+    const last = end || start;
+    const others = db.prepare('SELECT id, name, start_day, end_day FROM subgroups WHERE id != ?').all(groupId)
+      .filter((o) => !o.start_day || !start || (o.start_day <= last && (o.end_day || o.start_day) >= start));
+    const moved = [];
+    const del = db.prepare('DELETE FROM subgroup_members WHERE subgroup_id = ? AND user_id = ?');
+    for (const o of others) for (const uid of userIds) if (del.run(o.id, uid).changes) moved.push({ userId: uid, groupId: o.id, name: o.name });
+    return moved;
+  }
 
   function placeRow(p) {
     const votes = {};
@@ -1559,15 +1578,17 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
   // ---------- operations ----------
   const fail = (message) => { throw Object.assign(new Error(message), { expose: true }); };
   const str = (v, max) => (v == null || v === '' ? null : String(v).slice(0, max));
-  const isDay = (d) => d == null || /^\d{4}-\d{2}-\d{2}$/.test(d);
-  const isTime = (t) => t == null || /^\d{2}:\d{2}$/.test(t);
+  // Real dates and times only (#56): 2026-13-45 or 25:99 have the right shape but aren't
+  const isDay = (d) => d == null || (/^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(`${d}T00:00:00Z`)) && new Date(`${d}T00:00:00Z`).toISOString().startsWith(d));
+  const isTime = (t) => t == null || /^([01]\d|2[0-3]):[0-5]\d$/.test(t);
+  const coord = (v) => (v == null || v === '' ? NaN : +v); // +null is 0, a real spot off Africa (#56)
   const groupExists = (id) => !!db.prepare('SELECT 1 FROM subgroups WHERE id = ?').get(id);
 
   function cleanPlace(d, existing = {}) {
     const p = { ...existing };
     if ('name' in d) p.name = str(d.name, 200) || 'Untitled place';
-    if ('lat' in d) p.lat = +d.lat;
-    if ('lng' in d) p.lng = +d.lng;
+    if ('lat' in d) p.lat = coord(d.lat);
+    if ('lng' in d) p.lng = coord(d.lng);
     if ('address' in d) p.address = str(d.address, 300);
     if ('notes' in d) p.notes = str(d.notes, 5000);
     if ('url' in d) p.url = str(d.url, 2000);
@@ -1601,7 +1622,7 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
     const vetoes = votes.filter((v) => v === 'veto').length;
     const ups = votes.filter((v) => v === 'up').length;
     let next = null;
-    if (place.status !== 'vetoed' && vetoes > 0 && (trip.vetoRule === 'single' || (trip.vetoRule === 'majority' && vetoes > userCount() / 2))) next = 'vetoed';
+    if (place.status !== 'vetoed' && vetoes > 0 && (trip.vetoRule === 'single' || (trip.vetoRule === 'majority' && vetoes > memberCount() / 2))) next = 'vetoed';
     else if (trip.autoConfirm > 0 && ups >= trip.autoConfirm && (place.status === 'suggested' || place.status === 'maybe')) next = 'confirmed';
     if (next) { db.prepare('UPDATE places SET status = ?, updated_at = ? WHERE id = ?').run(next, now(), placeId); return next; }
   }
@@ -1760,6 +1781,7 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
       case 'place.update': {
         const row = db.prepare('SELECT * FROM places WHERE id = ?').get(d.id);
         if (!row) fail('That place was deleted.');
+        if (row.removed_at && !user.is_admin) fail('That place was removed. An admin can bring it back.'); // #56
         const patch = d.patch || {};
         const p = cleanPlace(patch, row);
         db.prepare('UPDATE places SET name=?, lat=?, lng=?, address=?, notes=?, url=?, layer=?, status=?, day=?, time=?, sort=?, group_id=?, updated_by=?, updated_at=? WHERE id=?')
@@ -1812,6 +1834,7 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
       case 'place.vote': {
         const row = db.prepare('SELECT * FROM places WHERE id = ?').get(d.id);
         if (!row) fail('That place was deleted.');
+        if (row.removed_at && !user.is_admin) fail('That place was removed. An admin can bring it back.'); // #56
         if (d.value == null) db.prepare('DELETE FROM votes WHERE place_id = ? AND user_id = ?').run(d.id, user.id);
         else {
           if (!VOTES.has(d.value)) fail('Unknown vote');
@@ -1829,28 +1852,32 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
       case 'group.save': {
         const g = d.group || {};
         if (!/^[\w-]{6,64}$/.test(String(g.id || ''))) fail('Bad subgroup id');
-        const name = str(g.name, 40);
+        const name = str(String(g.name ?? '').replace(/\s+/g, ' ').trim(), 40); // not just spaces (#56)
         if (!name) fail('Give the subgroup a name.');
         const color = isColor(g.color) ? g.color : COLORS[3];
         const start = g.startDay || null, end = g.endDay || g.startDay || null;
         if (!isDay(start) || !isDay(end)) fail('Dates must look like 2026-03-14');
         if (start && end && end < start) fail('The last day has to be on or after the first day.');
-        const ids = userIdSet();
+        const ids = activeIdSet(); // people in the trip now: not former members (#52)
         const members = [...new Set((g.memberIds || []).map(Number))].filter((id) => ids.has(id));
         const existed = db.prepare('SELECT * FROM subgroups WHERE id = ?').get(g.id);
         const before = existed ? membersOf(g.id) : [];
+        let moved = [];
         tx(() => {
           if (existed) db.prepare('UPDATE subgroups SET name = ?, color = ?, start_day = ?, end_day = ? WHERE id = ?').run(name, color, start, end, g.id);
           else db.prepare('INSERT INTO subgroups(id, name, color, start_day, end_day, created_by, created_at) VALUES(?, ?, ?, ?, ?, ?, ?)').run(g.id, name, color, start, end, user.id, now());
           db.prepare('DELETE FROM subgroup_members WHERE subgroup_id = ?').run(g.id);
           const ins = db.prepare('INSERT INTO subgroup_members(subgroup_id, user_id) VALUES(?, ?)');
           members.forEach((m) => ins.run(g.id, m));
+          moved = leaveOverlapping(g.id, start, end, members);
         });
         broadcastGroups();
         logActivity(user.id, existed ? `${user.name} updated the subgroup ${name}` : `${user.name} made a subgroup: ${name}`);
         const range = fmtRange(start, end);
         const changed = existed && (existed.name !== name || existed.start_day !== start || existed.end_day !== end);
-        notifier.notify(members.filter((m) => !before.includes(m)).map((uid) => ({ userId: uid, kinds: ['groups'], text: `${user.name} added you to ${name}${range ? ` for ${range}` : ''}` }))
+        const from = new Map(moved.map((x) => [x.userId, x.name]));
+        notifier.notify(members.filter((m) => !before.includes(m)).map((uid) => ({ userId: uid, kinds: ['groups'], text: from.has(uid) ? `${user.name} moved you from ${from.get(uid)} to ${name}` : `${user.name} added you to ${name}${range ? ` for ${range}` : ''}` }))
+          .concat(moved.filter((x) => before.includes(x.userId)).map((x) => ({ userId: x.userId, kinds: ['groups'], text: `${user.name} took you out of ${x.name}: you’re in ${name} on those days` })))
           .concat(before.filter((m) => !members.includes(m)).map((uid) => ({ userId: uid, kinds: ['groups'], text: `${user.name} took you out of ${name}` })))
           .concat(changed ? members.filter((m) => before.includes(m)).map((uid) => ({ userId: uid, kinds: ['groups'], text: `${user.name} changed ${name}${range ? `: now ${range}` : ''}` })) : []),
         { actorId: user.id, ref: { type: 'group', id: g.id } });
@@ -1860,13 +1887,17 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
         const g = db.prepare('SELECT * FROM subgroups WHERE id = ?').get(d.id);
         if (!g) fail('That subgroup no longer exists.');
         const target = db.prepare('SELECT * FROM users WHERE id = ?').get(+d.userId);
-        if (!target) fail('That person is no longer in the trip.');
-        if (d.on) db.prepare('INSERT OR IGNORE INTO subgroup_members(subgroup_id, user_id) VALUES(?, ?)').run(g.id, target.id);
+        if (!target || (d.on && target.removed_at)) fail('That person is no longer in the trip.'); // #52: not former members
+        let moved = [];
+        if (d.on) tx(() => {
+          db.prepare('INSERT OR IGNORE INTO subgroup_members(subgroup_id, user_id) VALUES(?, ?)').run(g.id, target.id);
+          moved = leaveOverlapping(g.id, g.start_day, g.end_day, [target.id]);
+        });
         else db.prepare('DELETE FROM subgroup_members WHERE subgroup_id = ? AND user_id = ?').run(g.id, target.id);
         broadcastGroups();
         logActivity(user.id, d.on ? `${user.name} added ${target.name} to ${g.name}` : `${user.name} took ${target.name} out of ${g.name}`);
         const range = fmtRange(g.start_day, g.end_day);
-        notifier.notify([{ userId: target.id, kinds: ['groups'], text: d.on ? `${user.name} added you to ${g.name}${range ? ` for ${range}` : ''}` : `${user.name} took you out of ${g.name}` }],
+        notifier.notify([{ userId: target.id, kinds: ['groups'], text: d.on ? (moved.length ? `${user.name} moved you from ${moved.map((x) => x.name).join(' and ')} to ${g.name}` : `${user.name} added you to ${g.name}${range ? ` for ${range}` : ''}`) : `${user.name} took you out of ${g.name}` }],
           { actorId: user.id, ref: { type: 'group', id: g.id } });
         return { ok: true };
       }
@@ -2216,7 +2247,7 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
         if (!/^[\w-]{6,64}$/.test(String(s.id || ''))) fail('Bad stay id');
         const name = str(s.name, 80);
         if (!name) fail('Give the stay a name, like the hotel’s.');
-        const lat = +s.lat, lng = +s.lng;
+        const lat = coord(s.lat), lng = coord(s.lng);
         if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) fail('Find the address or set it on the map first.');
         const start = s.startDay || null, end = s.endDay || s.startDay || null;
         if (!isDay(start) || !isDay(end)) fail('Dates must look like 2026-03-14');

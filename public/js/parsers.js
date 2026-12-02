@@ -107,8 +107,8 @@ export function parseGeoJson(obj) {
   return out.filter((p) => p.lat != null || p.needsResolve);
 }
 
-// Minimal RFC 4180 CSV reader
-function csvRows(text) {
+// Minimal RFC 4180 CSV reader; sep is ',' or a tab for TSV (#50: commas inside a TSV field stay in it)
+function csvRows(text, sep = ',') {
   const rows = [];
   let row = [], field = '', q = false;
   for (let i = 0; i < text.length; i++) {
@@ -118,7 +118,7 @@ function csvRows(text) {
       else if (c === '"') q = false;
       else field += c;
     } else if (c === '"') q = true;
-    else if (c === ',') { row.push(field); field = ''; }
+    else if (c === sep) { row.push(field); field = ''; }
     else if (c === '\n' || c === '\r') {
       if (c === '\r' && text[i + 1] === '\n') i++;
       row.push(field); rows.push(row); row = []; field = '';
@@ -128,8 +128,8 @@ function csvRows(text) {
   return rows.filter((r) => r.some((v) => v.trim()));
 }
 
-export function parseCsv(text) {
-  const rows = csvRows(text.replace(/^﻿/, ''));
+export function parseCsv(text, sep = ',') {
+  const rows = csvRows(text.replace(/^﻿/, ''), sep);
   if (rows.length < 2) return [];
   const head = rows[0].map((h) => h.trim().toLowerCase());
   const col = (...names) => head.findIndex((h) => names.includes(h));
@@ -165,7 +165,7 @@ export async function parseFile(file) {
   const text = await file.text();
   if (name.endsWith('.kml') || text.trimStart().startsWith('<?xml') && text.includes('<kml')) return parseKml(text);
   if (name.endsWith('.gpx') || text.includes('<gpx')) return parseGpx(text);
-  if (name.endsWith('.csv') || name.endsWith('.tsv')) return parseCsv(name.endsWith('.tsv') ? text.replace(/\t/g, ',') : text);
+  if (name.endsWith('.csv') || name.endsWith('.tsv')) return parseCsv(text, name.endsWith('.tsv') ? '\t' : ',');
   if (name.endsWith('.json') || name.endsWith('.geojson')) {
     const j = JSON.parse(text);
     if (j.places && Array.isArray(j.places)) return j.places; // Tabi export
