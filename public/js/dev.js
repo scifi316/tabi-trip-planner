@@ -178,9 +178,9 @@ function serversHtml(h, version) {
   const stale = (s) => Date.now() - s.at > 15 * 60e3;
   const behind = list.filter(([, s]) => !stale(s) && s.version !== version);
   return `<h4 style="margin:12px 0 6px;font-size:13px">Servers</h4>
-    <div class="tbl-wrap"><table><thead><tr><th>Server</th><th>Version</th><th>Role</th><th>Last heard</th></tr></thead><tbody>
+    <div class="tbl-wrap tbl-fit"><table><thead><tr><th>Server</th><th>Version</th><th>Role</th><th>Last heard</th></tr></thead><tbody>
     ${list.map(([n, s]) => `<tr><td>${esc(n)}${n === h.node ? ' <span class="hint">(this one)</span>' : ''}</td>
-      <td>${esc(s.version)} ${s.version !== version && !stale(s) ? '<span class="badge bad">different</span>' : ''}</td><td>${esc(s.role)}${s.priority ? ` (${esc(s.priority)})` : ''}</td><td>${ago(s.at)}</td></tr>`).join('')}
+      <td>${esc(s.version)} ${s.version !== version && !stale(s) ? '<span class="badge bad">different</span>' : ''}</td><td>${esc(s.role)}${s.priority ? ` <span class="hint">(${esc(s.priority)})</span>` : ''}</td><td>${ago(s.at)}</td></tr>`).join('')}
     </tbody></table></div>
     ${behind.length ? `<p class="hint" style="color:var(--bad,#c00)">Not every server runs ${esc(version)}. Run <span class="mono">bash /opt/tabi/deploy/update.sh</span> on ${behind.map(([n]) => esc(n)).join(', ')} too, or people can get the older app whenever it takes over.</p>` : ''}`;
 }
