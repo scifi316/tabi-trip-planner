@@ -640,6 +640,16 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
     blobs.del?.(key).catch(() => {});
   }
 
+  // TA-71 (#57): a receipt that was uploaded but never put on an expense (or was taken off one) is
+  // deleted, with its file, once it's a few days old. A few days, not hours: an expense saved offline
+  // only gets its receipt when the phone is back online.
+  const RECEIPT_KEEP_UNATTACHED = 3 * 24 * 3600e3, RECEIPT_UNATTACHED_MAX = 30;
+  function dropOrphanReceipts() {
+    const old = db.prepare('SELECT id, blob_key FROM attachments WHERE expense_id IS NULL AND created_at < ?').all(now() - RECEIPT_KEEP_UNATTACHED);
+    for (const a of old) { db.prepare('DELETE FROM attachments WHERE id = ?').run(a.id); dropBlobIfUnused(a.blob_key); }
+    return old.length;
+  }
+
   function canSeeAttachment(user, a) {
     if (a.created_by === user.id) return true;
     if (!a.expense_id) return false;
@@ -1357,12 +1367,19 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
         const mime = String(req.headers['content-type'] || '').split(';')[0];
         const ext = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }[mime];
         if (!ext) return send(res, 415, { error: 'Upload a JPEG, PNG or WebP image.' });
+        // TA-71 (#57): only so many receipts waiting to go on an expense at once, so nobody can fill the storage
+        if (db.prepare('SELECT COUNT(*) n FROM attachments WHERE expense_id IS NULL AND created_by = ?').get(user.id).n >= RECEIPT_UNATTACHED_MAX) {
+          return send(res, 429, { error: 'You have a lot of receipts that aren’t on an expense yet. Save or cancel those expenses first.' });
+        }
         const buf = await readRaw(req, 8e6);
         if (!buf.length) return send(res, 400, { error: 'The image was empty.' });
+        // ... and it has to really be the picture it says it is, like every other upload
+        const size = imageSize(buf);
+        if (!size || size.type !== ext) return send(res, 400, { error: 'That image could not be read.' });
         const key = await blobs.put(buf, ext, 'receipt');
         const id = 'a' + crypto.randomBytes(9).toString('base64url');
         db.prepare('INSERT INTO attachments(id, expense_id, blob_key, mime, bytes, width, height, created_by, created_at) VALUES(?, NULL, ?, ?, ?, ?, ?, ?, ?)')
-          .run(id, key, mime, buf.length, +url.searchParams.get('w') || null, +url.searchParams.get('h') || null, user.id, now());
+          .run(id, key, mime, buf.length, size.width || null, size.height || null, user.id, now());
         return send(res, 200, { id, mime, bytes: buf.length });
       }
       const att = p.match(/^\/api\/attachments\/([\w-]{6,64})(\/ocr)?$/);
@@ -1377,7 +1394,7 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
         if (req.method === 'GET') {
           const buf = await blobs.get(a.blob_key);
           if (!buf) return send(res, 404, { error: 'The image file is missing.' });
-          res.writeHead(200, { 'Content-Type': a.mime, 'Content-Length': buf.length, 'Cache-Control': 'private, max-age=31536000, immutable', ...res._extraHeaders });
+          res.writeHead(200, { 'Content-Type': a.mime, 'Content-Length': buf.length, 'Cache-Control': 'private, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff', ...res._extraHeaders });
           return res.end(buf);
         }
       }
@@ -1563,7 +1580,7 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
     }
   }, 30000);
   heartbeat.unref();
-  const purge = setInterval(() => { auth.purgeExpired(); notifier.purgeOld(); }, 6 * 3600e3);
+  const purge = setInterval(() => { auth.purgeExpired(); notifier.purgeOld(); dropOrphanReceipts(); }, 6 * 3600e3);
 
   // The evening nudge for picture a day: once a day, at the trip's chosen time, if nobody has added one.
   function photoReminder(at = new Date()) {
@@ -2492,5 +2509,6 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
     close() { for (const c of clients) c.ws.terminate(); clearInterval(heartbeat); clearInterval(purge); clearInterval(reminderTimer); clearInterval(readyTimerAll); clearInterval(meetupTimer); clearTimeout(readyTimer); clearTimeout(upkeepFirst); clearInterval(upkeepTimer); blobs.flushReads?.(); return new Promise((r) => server.close(r)); },
     photoReminder, // for tests
     meetupTick: () => meetups.tick(), // for tests
+    dropOrphanReceipts, // for tests
   };
 }
