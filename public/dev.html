@@ -49,6 +49,8 @@
     th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--line); vertical-align: top; white-space: nowrap; }
     th { color: var(--ink-3); font-weight: 600; position: sticky; top: 0; background: var(--surface); }
     td.wrap { white-space: normal; min-width: 200px; }
+    /* A short table in a narrow panel (TA-72): its cells wrap, so every column fits without scrolling sideways */
+    .tbl-fit th, .tbl-fit td { white-space: normal; padding: 6px 8px; }
     td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
     tr.new td { animation: flash 1.2s ease-out; }
     @keyframes flash { from { background: var(--accent-soft); } }
