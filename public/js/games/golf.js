@@ -7,7 +7,7 @@
 // holes are the 2.0 course: a game started before 2.1.0 has no course of its own and plays those six.
 // The new holes have hills, dips and a tilted green. On your own, a round is 3 or 4 random holes too,
 // scored against par. 2.2.0: forty-one, the ten newest long ones (par 6 and 7) with ramps the ball jumps
-// off, and other ways round.
+// off, and other ways round. 2.3.0: forty-seven, the six newest with moving blocks to time your putt by.
 //
 // Like pool, everything is whole numbers, so every phone and the server roll a putt to exactly the
 // same spot. Walls are straight and square to the course (so a bounce just turns a direction round),
@@ -36,6 +36,14 @@ const FINE = 256;                      // slopes pull in 256ths of a unit a step
 // the grass can hold, so a ball too slow to jump rolls back off.
 const RAMP_PULL = 560, LAND = 10, FLY = 64, OVER_MAX = 240;
 const DIRS = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
+// Moving blocks (2.3.0): a block that slides back and forth along a track at a steady speed, there and
+// back in its period P steps. Where they all are depends on the time, so a putt says when it was hit:
+// t, in steps, from 0 to CYCLE - 1 (every period divides CYCLE, so the time wraps round smoothly). A
+// block moving into the ball pushes it ahead and knocks it on (off a moving wall, like a bounce), or out
+// to the side if there's no room ahead; a ball never comes to rest where a block could reach it, so
+// nothing moves through a ball that's waiting to be putted.
+export const CYCLE = 2880; // 24 seconds
+const KNOCK = 4;          // a block pushing a slower ball gives it this many 16ths of the difference on top of its own speed
 
 const div = (a, b) => Math.trunc(a / b);
 const u = (a) => a.map((v) => v * S);
@@ -96,6 +104,13 @@ export const HOLES = [
   { name: 'Pinball wizard', par: 6, tee: [30, 94], cup: [8, 8], walls: [[2, 72, 6, 76], [18, 72, 22, 76], [34, 72, 38, 76], [50, 72, 54, 76], [10, 60, 14, 64], [26, 60, 30, 64], [42, 60, 46, 64], [55, 58, 60, 62], [2, 48, 6, 52], [18, 48, 22, 52], [34, 48, 38, 52], [50, 48, 54, 52], [10, 36, 14, 40], [26, 36, 30, 40], [42, 36, 46, 40], [55, 32, 60, 36], [0, 20, 52, 23], [14, 0, 17, 14]], sand: [[22, 4, 34, 12]], tilts: [[0, 23, 60, 86, 0, 480], [17, 0, 60, 20, 300, 0]], ramps: [[24, 80, 36, 86, 'up', 400]] },
   { name: 'Zipper', par: 6, tee: [7, 10], cup: [55, 10], walls: [[14, 0, 18, 72], [30, 28, 34, 100], [46, 0, 50, 72]], sand: [[0, 80, 14, 86], [34, 80, 46, 86]], ramps: [[22, 40, 29, 48, 'right', 300], [38, 60, 45, 68, 'right', 300]] },
   { name: 'Stepping stones', par: 6, tee: [50, 93], cup: [8, 10], walls: [[12, 80, 60, 84], [0, 20, 46, 24]], sand: [[0, 40, 60, 44], [0, 54, 60, 66], [0, 44, 6, 54], [14, 44, 44, 54], [52, 44, 60, 54]], tilts: [[0, 84, 60, 100, 250, 0], [0, 24, 60, 40, -250, 0], [0, 0, 60, 20, 250, 0]], ramps: [[6, 67, 14, 72, 'up', 330], [44, 67, 52, 72, 'up', 330]] },
+  // 2.3.0: six holes with moving blocks: time your putt (TA-68)
+  { name: 'Sliding doors', par: 3, tee: [30, 92], cup: [30, 10], walls: [[0, 64, 22, 68], [38, 64, 60, 68], [0, 34, 18, 38], [34, 34, 60, 38]], sand: [], movers: [[6, 64, 22, 68, 'x', 16, 360, 0], [34, 34, 50, 38, 'x', -16, 360, 120]] },
+  { name: 'Windmill', par: 2, tee: [30, 92], cup: [30, 14], walls: [[16, 40, 27, 56], [33, 40, 44, 56]], sand: [[2, 36, 14, 60], [46, 36, 58, 60]], hills: [[30, 14, 5, 600]], movers: [[21, 46, 27, 50, 'x', 6, 288, 0]], sails: [30, 44, 12, 0] },
+  { name: 'Goalkeeper', par: 3, tee: [12, 92], cup: [30, 12], walls: [[18, 4, 22, 22], [38, 4, 42, 22], [0, 56, 40, 60]], sand: [], movers: [[22, 22, 28, 26, 'x', 10, 288, 0]] },
+  { name: 'Traffic', par: 3, tee: [30, 94], cup: [30, 11], walls: [[18, 18, 42, 21], [22, 6, 25, 18], [35, 6, 38, 18]], sand: [], movers: [[10, 76, 24, 82, 'x', 26, 360, 0], [36, 64, 50, 70, 'x', -26, 360, 120], [10, 52, 24, 58, 'x', 26, 360, 240], [36, 40, 50, 46, 'x', -26, 360, 60], [10, 28, 24, 34, 'x', 26, 360, 180]] },
+  { name: 'Pistons', par: 6, tee: [8, 90], cup: [8, 8], walls: [[0, 70, 44, 74], [16, 44, 60, 48], [0, 18, 44, 22]], sand: [], movers: [[26, 74, 32, 80, 'y', 19, 360, 0], [26, 64, 32, 70, 'y', -15, 360, 90], [26, 38, 32, 44, 'y', -15, 360, 180], [26, 0, 32, 6, 'y', 11, 360, 270]] },
+  { name: 'Clockwork', par: 5, tee: [6, 92], cup: [50, 8], walls: [[0, 76, 40, 79], [50, 76, 60, 79], [0, 52, 10, 55], [20, 52, 60, 55], [0, 28, 40, 31], [50, 28, 60, 31], [40, 0, 43, 14]], sand: [], movers: [[50, 76, 60, 79, 'x', -10, 480, 0], [0, 52, 10, 55, 'x', 10, 480, 240], [43, 14, 49, 17, 'x', 11, 480, 360]] },
 ].map((h) => ({
   ...h, tee: u(h.tee), cup: u(h.cup), walls: h.walls.map(u), sand: h.sand.map(u),
   // Each hill in units, with what its pull is worked out from: its radius squared, and 2.598k (the
@@ -104,6 +119,15 @@ export const HOLES = [
   tilts: (h.tilts || []).map(([x0, y0, x1, y1, ax, ay]) => ({ x0: x0 * S, y0: y0 * S, x1: x1 * S, y1: y1 * S, ax, ay })),
   // ramps [x0, y0, x1, y1, 'up' | 'down' | 'left' | 'right', min]: jumps the way it points, at min units a step or faster
   ramps: (h.ramps || []).map(([x0, y0, x1, y1, dir, min]) => ({ x0: x0 * S, y0: y0 * S, x1: x1 * S, y1: y1 * S, dir, dx: DIRS[dir][0], dy: DIRS[dir][1], min })),
+  // movers [x0, y0, x1, y1, 'x' | 'y', A, P, phase]: a block that slides A units along x or y (A below 0:
+  // the other way) and back, every P steps, starting phase steps in; and where it can ever be (swept)
+  movers: (h.movers || []).map(([x0, y0, x1, y1, axis, A, P, phase = 0]) => ({
+    x0: x0 * S, y0: y0 * S, x1: x1 * S, y1: y1 * S, axis, a: A * S, P, phase,
+    sx0: (x0 + (axis === 'x' ? Math.min(0, A) : 0)) * S, sx1: (x1 + (axis === 'x' ? Math.max(0, A) : 0)) * S,
+    sy0: (y0 + (axis === 'y' ? Math.min(0, A) : 0)) * S, sy1: (y1 + (axis === 'y' ? Math.max(0, A) : 0)) * S,
+  })),
+  // sails [x, y, r, i]: a windmill's sails, only drawn, turning in step with moving block i
+  sails: h.sails ? { x: h.sails[0] * S, y: h.sails[1] * S, r: h.sails[2] * S, mover: h.sails[3] } : null,
 }));
 export const CLASSIC = [0, 1, 2, 3, 4, 5];   // the 2.0 course: games with no course of their own
 // A ball still out after this many strokes on a hole is picked up (2.1.0): 6, or par + 3 on the long
@@ -113,7 +137,22 @@ export const CRAZY = 7;                     // a hole of this par or more is one
 export const LONG = 5;                      // and of this par or more a long one: at most two a game (2.2.0)
 export const parOf = (course) => course.reduce((a, i) => a + HOLES[i].par, 0);
 export const PAR = parOf(CLASSIC);
-export const sloped = (hole) => hole.hills.length > 0 || hole.tilts.length > 0 || hole.ramps.length > 0;
+export const sloped = (hole) => hole.hills.length > 0 || hole.tilts.length > 0 || hole.ramps.length > 0 || hole.movers.length > 0;
+// How far a moving block has slid at time T (in steps): 0 at the start of its track, A at the far end
+export function slid(mv, T) {
+  const t = (((T + mv.phase) % mv.P) + mv.P) % mv.P, half = mv.P - t < t ? mv.P - t : t;
+  return div(mv.a * 2 * half, mv.P) || 0; // (not -0, for a block sliding the other way)
+}
+// The block's rectangle at time T
+export function moverRect(mv, T) {
+  const d = slid(mv, T);
+  return mv.axis === 'x' ? [mv.x0 + d, mv.y0, mv.x1 + d, mv.y1] : [mv.x0, mv.y0 + d, mv.x1, mv.y1 + d];
+}
+const inside = (r, x, y) => x > r[0] - R && x < r[2] + R && y > r[1] - R && y < r[3] + R;
+// A ball at (x, y) would overlap a moving block at time T
+export const hitsMover = (hole, x, y, T) => hole.movers.some((mv) => inside(moverRect(mv, T), x, y));
+// Somewhere a moving block can reach: a ball doesn't stop there
+export const reachable = (hole, x, y) => hole.movers.some((mv) => inside([mv.sx0, mv.sy0, mv.sx1, mv.sy1], x, y));
 const onRamp = (rp, x, y) => x >= rp.x0 && x <= rp.x1 && y >= rp.y0 && y <= rp.y1;
 const offCourse = (x, y) => x < R || x > W - R || y < R || y > H - R;
 
@@ -178,13 +217,15 @@ export function height(hole, x, y) {
 // Roll from `start` with velocity (vx, vy). Each step moves in pieces no longer than half the ball, one
 // direction at a time, so a wall turns round just the part of the movement that hit it. On a flat hole
 // this is exactly the 2.0 rolling: slopes only add to it.
-export function roll(hole, start, vx, vy, { record = false } = {}) {
+export function roll(hole, start, vx, vy, { record = false, t = 0 } = {}) {
   let x = start[0], y = start[1], sunk = false, steps = 0, bounces = 0;
   let fx = 0, fy = 0; // the slopes' pull not yet added to the speed
   let air = 0, over = 0, launch = null; // a jump (2.2.0): steps left in the air, steps waiting to land, where it took off
   const frames = record ? [x, y] : null, lift = record ? [0] : null; // lift: how high the ball is in each frame, 0 to 1, for drawing
   const [cx, cy] = hole.cup;
-  const slopes = sloped(hole), ramps = hole.ramps.length > 0;
+  const slopes = sloped(hole), ramps = hole.ramps.length > 0, movers = hole.movers.length > 0;
+  let T = t; // the time (2.3.0): where the moving blocks are
+  const wall = movers ? (px, py) => blocked(hole, px, py) || hitsMover(hole, px, py, T) : (px, py) => blocked(hole, px, py);
   for (; steps < MAX_STEPS; steps++) {
     const big = Math.max(Math.abs(vx), Math.abs(vy)), half = R >> 1;
     const n = Math.max(1, div(big + half - 1, half));
@@ -197,7 +238,7 @@ export function roll(hole, start, vx, vy, { record = false } = {}) {
         if (dy) { if (offCourse(x, y + dy)) { vy = -div(vy * BOUNCE, 16); bounces++; } else y += dy; }
       }
       air--;
-      if (!air && blocked(hole, x, y)) { // over a wall: it can't land there
+      if (!air && wall(x, y)) { // over a wall: it can't land there
         air = 1;
         if (++over > OVER_MAX) { x = launch[0]; y = launch[1]; vx = 0; vy = 0; air = 0; }
       }
@@ -206,12 +247,13 @@ export function roll(hole, start, vx, vy, { record = false } = {}) {
         const t = FLY - air;
         frames.push(x, y); lift.push(air ? Math.round(((4 * t * (FLY - t)) / (FLY * FLY)) * 100) / 100 : 0);
       }
+      if (movers) T++;
       continue;
     }
     for (let k = 0; k < n; k++) {
       const dx = div(vx * (k + 1), n) - div(vx * k, n), dy = div(vy * (k + 1), n) - div(vy * k, n);
-      if (dx) { if (blocked(hole, x + dx, y)) { vx = -div(vx * BOUNCE, 16); bounces++; } else x += dx; }
-      if (dy) { if (blocked(hole, x, y + dy)) { vy = -div(vy * BOUNCE, 16); bounces++; } else y += dy; }
+      if (dx) { if (wall(x + dx, y)) { vx = -div(vx * BOUNCE, 16); bounces++; } else x += dx; }
+      if (dy) { if (wall(x, y + dy)) { vy = -div(vy * BOUNCE, 16); bounces++; } else y += dy; }
       const ox = x - cx, oy = y - cy;
       if (ox * ox + oy * oy < CUP * CUP && vx * vx + vy * vy < SINK2) { sunk = true; x = cx; y = cy; break; }
     }
@@ -222,8 +264,9 @@ export function roll(hole, start, vx, vy, { record = false } = {}) {
     if (record && steps % FRAME_EVERY === FRAME_EVERY - 1) { frames.push(x, y); lift.push(0); }
     const [gx, gy] = slopes ? pull(hole, x, y) : [0, 0];
     if (left <= 0) {
-      // Stopped, unless it's on a slope steeper than the grass can hold
-      if (gx * gx + gy * gy <= grip * grip * FINE * FINE) { steps++; break; }
+      // Stopped, unless it's on a slope steeper than the grass can hold, or where a moving block can reach
+      // it: then it waits there to be pushed out of the way
+      if (gx * gx + gy * gy <= grip * grip * FINE * FINE && !(movers && reachable(hole, x, y))) { steps++; break; }
       vx = 0; vy = 0;
     } else { vx = div(vx * left, sp); vy = div(vy * left, sp); }
     if (slopes) {
@@ -236,6 +279,30 @@ export function roll(hole, start, vx, vy, { record = false } = {}) {
       const along = vx * rp.dx + vy * rp.dy; // its speed up the ramp
       if (along >= rp.min) { air = FLY; over = 0; launch = [x, y]; }
       break;
+    }
+    if (movers) {
+      T++;
+      for (const mv of hole.movers) {
+        const now = moverRect(mv, T), was = moverRect(mv, T - 1), ax = mv.axis === 'x';
+        const d = ax ? now[0] - was[0] : now[1] - was[1];
+        if (!d || !inside(now, x, y)) continue;
+        // A block moved into the ball: pushed ahead of it, a little faster than the block, so it rolls on a bit
+        const sg = Math.sign(d), vm = Math.abs(d);
+        const nx = ax ? (sg > 0 ? now[2] + R : now[0] - R) : x, ny = ax ? y : sg > 0 ? now[3] + R : now[1] - R;
+        if (!wall(nx, ny)) {
+          x = nx; y = ny;
+          const along = sg * (ax ? vx : vy);
+          if (along < vm) { const v = sg * (vm + div((vm - along) * KNOCK, 16)); if (ax) vx = v; else vy = v; }
+        } else {
+          // No room ahead: squeezed out to the side, the nearer side first; nowhere at all, back where it was putted from
+          const sides = ax ? [[x, now[1] - R], [x, now[3] + R]] : [[now[0] - R, y], [now[2] + R, y]];
+          if (Math.abs(sides[1][0] - x) + Math.abs(sides[1][1] - y) < Math.abs(sides[0][0] - x) + Math.abs(sides[0][1] - y)) sides.reverse();
+          const out = sides.find(([px, py]) => !wall(px, py)) || start;
+          x = out[0]; y = out[1];
+          vx = out === start || !ax ? 0 : sg * vm; vy = out === start || ax ? 0 : sg * vm;
+        }
+        fx = 0; fy = 0; bounces++;
+      }
     }
   }
   if (record) { frames.push(x, y); lift.push(0); }
@@ -264,7 +331,8 @@ export function parse(m) {
   if (!m || typeof m !== 'object') return null;
   const int = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
   if (!int(m.x, -DIR_MAX, DIR_MAX) || !int(m.y, -DIR_MAX, DIR_MAX) || (m.x === 0 && m.y === 0) || !int(m.p, 1, MAX_POWER)) return null;
-  return { x: m.x, y: m.y, p: m.p };
+  if (m.t !== undefined && !int(m.t, 0, CYCLE - 1)) return null;
+  return m.t ? { x: m.x, y: m.y, p: m.p, t: m.t } : { x: m.x, y: m.y, p: m.p }; // t: when it was hit (2.3.0), for the moving blocks
 }
 export const illegal = (s, shot) => (over(s) ? 'The game is over.' : !parse(shot) ? 'That putt isn’t allowed.' : '');
 export const legal = (s, shot) => !illegal(s, shot);
@@ -273,7 +341,7 @@ export const legal = (s, shot) => !illegal(s, shot);
 export function putt(s, shot, { record = false } = {}) {
   const p = s.next, hole = holeOf(s), two = s.at.length === 2;
   const [vx, vy] = velocity(shot);
-  const r = roll(hole, s.at[p - 1], vx, vy, { record });
+  const r = roll(hole, s.at[p - 1], vx, vy, { record, t: shot.t || 0 });
   const t = { ...s, at: s.at.map((a) => a.slice()), strokes: s.strokes.map((x) => x.slice()), done: s.done.slice(), n: s.n + 1 };
   const k = (t.strokes[p - 1][t.hole] || 0) + 1;
   t.strokes[p - 1][t.hole] = k;
@@ -306,7 +374,7 @@ export function putt(s, shot, { record = false } = {}) {
 }
 export const play = (s, shot) => putt(s, shot).s;
 export const current = (moves, course = CLASSIC, players = 2) => moves.reduce((s, m) => { const shot = parse(m); return shot && !over(s) ? play(s, shot) : s; }, newGame(course, players));
-export const stored = (shot) => ({ x: shot.x, y: shot.y, p: shot.p });
+export const stored = (shot) => (shot.t ? { x: shot.x, y: shot.y, p: shot.p, t: shot.t } : { x: shot.x, y: shot.y, p: shot.p });
 export const hash = (s) => hashInts([s.hole, s.next, ...s.at.flat(), ...s.strokes.flat().map((v) => v || 0)]);
 
 // A round on your own, checked: every putt allowed, and the round finished with the last one.

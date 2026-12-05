@@ -47,6 +47,11 @@ export function createGolfView(root, { onShoot, onAim, onSettle, name = (p) => `
   let drag = null, aimA = -Math.PI / 2, power = 0, keyAim = false;
   let remote = null;                 // the other player's aim: { n, a, p, at }
   let lay = null, bg = null, bannerTimer = 0;
+  // The moving blocks' time (2.3.0), in steps: clock0 at clockAt on the page's clock. A putt plays back
+  // from the time it was hit; after it, the blocks carry on from where they were when the ball stopped.
+  let clock0 = 0, clockAt = performance.now(), idleRaf = 0;
+  const moverTime = () => (((clock0 + Math.floor(((performance.now() - clockAt) * G.HZ) / 1000)) % G.CYCLE) + G.CYCLE) % G.CYCLE;
+  const setClock = (t) => { clock0 = ((t % G.CYCLE) + G.CYCLE) % G.CYCLE; clockAt = performance.now(); };
   // The game's holes and how many play it: from the game (a game from before 2.1.0 has no course: the 2.0 six)
   const stateOf = (moves) => G.current(moves, g?.course || G.CLASSIC, g?.players?.length === 1 ? 1 : 2);
   const balls = () => s.at.map((_, i) => i + 1);
@@ -78,6 +83,15 @@ export function createGolfView(root, { onShoot, onAim, onSettle, name = (p) => `
     // Mown stripes
     for (let i = 0; i * 8 * G.S < G.H; i++) { c.fillStyle = i % 2 ? '#3f9a4b' : '#46a553'; c.fillRect(0, i * 8 * G.S, G.W, 8 * G.S); }
     paintSlopes(c, hole);
+    // Moving blocks' tracks (2.3.0): a groove where each one slides, under the walls it slides into
+    for (const mv of hole.movers) {
+      c.fillStyle = 'rgba(0, 30, 10, .2)'; c.fillRect(mv.sx0, mv.sy0, mv.sx1 - mv.sx0, mv.sy1 - mv.sy0);
+      const mx = (mv.sx0 + mv.sx1) / 2, my = (mv.sy0 + mv.sy1) / 2;
+      c.strokeStyle = 'rgba(255, 255, 255, .4)'; c.lineWidth = 0.25 * G.S; c.setLineDash([G.S, G.S]);
+      c.beginPath();
+      if (mv.axis === 'x') { c.moveTo(mv.sx0, my); c.lineTo(mv.sx1, my); } else { c.moveTo(mx, mv.sy0); c.lineTo(mx, mv.sy1); }
+      c.stroke(); c.setLineDash([]);
+    }
     for (const [x0, y0, x1, y1] of hole.sand) {
       c.fillStyle = '#e8d6a4'; roundRect(c, x0, y0, x1 - x0, y1 - y0, 3 * G.S); c.fill();
       c.fillStyle = 'rgba(150, 120, 60, .25)';
@@ -181,11 +195,56 @@ export function createGolfView(root, { onShoot, onAim, onSettle, name = (p) => `
   }
   // The key under a hole with slopes: only what this hole has
   function keyText(hole) {
-    const hill = hole.hills.some((h) => h.k > 0), dip = hole.hills.some((h) => h.k < 0), tilt = hole.tilts.length > 0, ramp = hole.ramps.length > 0;
-    return [ramp && '<span><i class="golf-key-ramp"></i>Ramp: hit it hard and the ball jumps, over walls too. Too soft and it rolls back.</span>',
+    const hill = hole.hills.some((h) => h.k > 0), dip = hole.hills.some((h) => h.k < 0), tilt = hole.tilts.length > 0, ramp = hole.ramps.length > 0, mover = hole.movers.length > 0;
+    return [mover && '<span><i class="golf-key-mover"></i>Moving block: time your putt. It pushes the ball out of its way.</span>',
+      ramp && '<span><i class="golf-key-ramp"></i>Ramp: hit it hard and the ball jumps, over walls too. Too soft and it rolls back.</span>',
       hill && '<span><i class="golf-key-hill"></i>Light rings: a hill. The ball rolls off it.</span>',
       dip && '<span><i class="golf-key-dip"></i>Dark rings: a dip. The ball rolls into it.</span>',
       tilt && '<span><i class="golf-key-tilt"></i>Lines and arrows: a slope. The ball curves the way the arrows point.</span>'].filter(Boolean).join('');
+  }
+  // Moving blocks (2.3.0): grey metal, with yellow and black stripes on the ends that lead
+  function drawMovers(c, hole, T) {
+    for (const mv of hole.movers) {
+      const [x0, y0, x1, y1] = G.moverRect(mv, T), w = x1 - x0, h = y1 - y0, ax = mv.axis === 'x';
+      c.fillStyle = 'rgba(0, 0, 0, .28)'; c.fillRect(x0 + 0.4 * G.S, y0 + 0.5 * G.S, w, h);
+      const grad = ax ? c.createLinearGradient(0, y0, 0, y1) : c.createLinearGradient(x0, 0, x1, 0);
+      grad.addColorStop(0, '#b4c0cc'); grad.addColorStop(1, '#5d6b78');
+      c.fillStyle = grad; c.fillRect(x0, y0, w, h);
+      const band = Math.min(1.5 * G.S, (ax ? w : h) / 3);
+      c.save(); c.beginPath();
+      if (ax) { c.rect(x0, y0, band, h); c.rect(x1 - band, y0, band, h); } else { c.rect(x0, y0, w, band); c.rect(x0, y1 - band, w, band); }
+      c.clip(); c.fillStyle = '#f2c230'; c.fillRect(x0, y0, w, h);
+      c.strokeStyle = '#222'; c.lineWidth = 0.4 * G.S;
+      for (let o = -h; o < w; o += 1.3 * G.S) { c.beginPath(); c.moveTo(x0 + o, y1); c.lineTo(x0 + o + h, y0); c.stroke(); }
+      c.restore();
+      c.strokeStyle = 'rgba(0, 0, 0, .5)'; c.lineWidth = 0.25 * G.S; c.strokeRect(x0, y0, w, h);
+    }
+  }
+  // A windmill's sails, turning a quarter turn each time its gate opens and shuts: one points straight
+  // down, over the way in, just when the gate is shut
+  function drawSails(c, hole, T) {
+    const sl = hole.sails, mv = hole.movers[sl.mover], u = (((T + mv.phase) % mv.P) + mv.P) % mv.P;
+    const a0 = (Math.PI / 2) * (u / mv.P) - Math.PI / 4, wd = 1.3 * G.S, in0 = 1.4 * G.S;
+    c.save(); c.translate(sl.x, sl.y);
+    for (let k = 0; k < 4; k++) {
+      c.save(); c.rotate(a0 + (k * Math.PI) / 2);
+      c.fillStyle = 'rgba(0, 0, 0, .2)'; c.fillRect(in0 + 0.4 * G.S, -wd + 0.5 * G.S, sl.r - in0, wd * 2);
+      c.fillStyle = 'rgba(250, 245, 230, .82)'; c.fillRect(in0, -wd, sl.r - in0, wd * 2);
+      c.strokeStyle = 'rgba(110, 70, 35, .9)'; c.lineWidth = 0.22 * G.S; c.strokeRect(in0, -wd, sl.r - in0, wd * 2);
+      c.beginPath();
+      for (let o = in0 + 2 * G.S; o < sl.r; o += 2 * G.S) { c.moveTo(o, -wd); c.lineTo(o, wd); }
+      c.moveTo(in0, 0); c.lineTo(sl.r, 0); c.stroke();
+      c.restore();
+    }
+    c.fillStyle = '#6b3f1d'; c.beginPath(); c.arc(0, 0, 1.6 * G.S, 0, TAU); c.fill();
+    c.fillStyle = '#c9a26b'; c.beginPath(); c.arc(0, 0, 0.7 * G.S, 0, TAU); c.fill();
+    c.restore();
+  }
+  // While a hole with moving blocks is showing, keep drawing it so they move (a putt playing back draws itself)
+  function idle() {
+    idleRaf = 0;
+    if (destroyed || !lay || !G.holeOf(s).movers.length) return;
+    if (anim) idleRaf = requestAnimationFrame(idle); else draw();
   }
   function roundRect(c, x, y, w, h, r) { c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath(); }
 
@@ -199,6 +258,12 @@ export function createGolfView(root, { onShoot, onAim, onSettle, name = (p) => `
     if (bg) c.drawImage(bg, 0, 0);
     c.setTransform(k, 0, 0, k, 0, 0);
     const hole = G.holeOf(s);
+    if (hole.movers.length) { // 2.3.0: where they are now, or in the putt being played back
+      const T = anim ? anim.t + anim.i * G.FRAME_EVERY : moverTime();
+      drawMovers(c, hole, T);
+      if (hole.sails) drawSails(c, hole, T);
+      if (!idleRaf) idleRaf = requestAnimationFrame(idle);
+    }
     // The flag, unless a ball is close to the cup
     const near = balls().some((p) => { const b = ballOf(p); return b && Math.hypot(b[0] - hole.cup[0], b[1] - hole.cup[1]) < 7 * G.S; });
     if (!near) {
@@ -262,16 +327,17 @@ export function createGolfView(root, { onShoot, onAim, onSettle, name = (p) => `
   function play(prev, shot, then) {
     const { s: after, r } = G.putt(prev, shot, { record: true });
     const p = prev.next;
-    if (reduce.matches) { then(after); return; }
-    anim = { p, frames: r.frames, i: 0, pos: [r.frames[0], r.frames[1]], z: 0, sunk: r.sunk, sinking: 0, start: performance.now() };
+    if (reduce.matches) { setClock((shot.t || 0) + r.steps); then(after); return; }
+    anim = { p, frames: r.frames, i: 0, t: shot.t || 0, pos: [r.frames[0], r.frames[1]], z: 0, sunk: r.sunk, sinking: 0, start: performance.now() };
     const tick = (t) => {
       raf = 0;
       if (destroyed || !anim) return;
       // The first frame's time can be a moment before the putt started (2.1.0): never a frame before the first,
       // which has no position, threw while drawing, and left the putt stuck so nobody could putt next
       const i = Math.max(0, Math.min(r.frames.length / 2 - 1, Math.floor(((t - anim.start) / 1000) * 60)));
-      anim.pos = [r.frames[2 * i], r.frames[2 * i + 1]]; anim.z = r.lift?.[i] || 0; // off a ramp: how high it is
+      anim.pos = [r.frames[2 * i], r.frames[2 * i + 1]]; anim.z = r.lift?.[i] || 0; anim.i = i; // off a ramp: how high it is
       if (i >= r.frames.length / 2 - 1) {
+        if (!anim.sinking) setClock(anim.t + i * G.FRAME_EVERY); // the moving blocks carry on from here
         if (anim.sunk && anim.sinking < 1) { anim.sinking = Math.min(1, anim.sinking + 0.12); draw(); raf = requestAnimationFrame(tick); return; }
         anim = null; then(after); return;
       }
@@ -375,6 +441,7 @@ export function createGolfView(root, { onShoot, onAim, onSettle, name = (p) => `
   function shoot() {
     const m = Math.max(Math.abs(Math.cos(aimA)), Math.abs(Math.sin(aimA)));
     const shot = { x: Math.round((Math.cos(aimA) / m) * G.DIR_MAX), y: Math.round((Math.sin(aimA) / m) * G.DIR_MAX), p: Math.max(1, Math.min(G.MAX_POWER, Math.round(power))) };
+    if (G.holeOf(s).movers.length) shot.t = moverTime(); // when it was hit (2.3.0): where the moving blocks are
     power = 0; keyAim = false;
     if (G.parse(shot)) onShoot?.(shot);
   }
@@ -388,7 +455,7 @@ export function createGolfView(root, { onShoot, onAim, onSettle, name = (p) => `
     get aim() { return aimA; },
     get power() { return power; },
     get watching() { return remote && remote.n === shown && remote.p >= MIN_POWER ? { a: remote.a, p: remote.p } : null; },
-    destroy() { destroyed = true; cancelAnimationFrame(raf); clearTimeout(bannerTimer); ro.disconnect(); },
+    destroy() { destroyed = true; cancelAnimationFrame(raf); cancelAnimationFrame(idleRaf); clearTimeout(bannerTimer); ro.disconnect(); },
   };
 }
 
@@ -400,7 +467,8 @@ export function miniCourse(s) {
     return `<circle cx="${f(x.x)}" cy="${f(x.y)}" r="${f(x.r)}" fill="rgba(${c},${a})"/><circle cx="${f(x.x)}" cy="${f(x.y)}" r="${f(x.r * 0.6)}" fill="none" stroke="rgba(${c},.8)" stroke-width=".5"/><circle cx="${f(x.x)}" cy="${f(x.y)}" r="${f(x.r * 0.3)}" fill="none" stroke="rgba(${c},.8)" stroke-width=".5"/>`; }).join('')
     + h.tilts.map((t) => `<rect x="${f(t.x0)}" y="${f(t.y0)}" width="${f(t.x1 - t.x0)}" height="${f(t.y1 - t.y0)}" fill="rgba(0,40,10,.16)"/>`).join('')
     + h.ramps.map((t) => `<rect x="${f(t.x0)}" y="${f(t.y0)}" width="${f(t.x1 - t.x0)}" height="${f(t.y1 - t.y0)}" fill="#e2c48a" stroke="#fff" stroke-width=".4"/>`).join('');
-  const rects = h.walls.map(([x0, y0, x1, y1]) => `<rect x="${f(x0)}" y="${f(y0)}" width="${f(x1 - x0)}" height="${f(y1 - y0)}" fill="#7a4b25"/>`).join('');
+  const rects = h.walls.map(([x0, y0, x1, y1]) => `<rect x="${f(x0)}" y="${f(y0)}" width="${f(x1 - x0)}" height="${f(y1 - y0)}" fill="#7a4b25"/>`).join('')
+    + h.movers.map((m) => { const [x0, y0, x1, y1] = G.moverRect(m, 0); return `<rect x="${f(x0)}" y="${f(y0)}" width="${f(x1 - x0)}" height="${f(y1 - y0)}" fill="#8796a5" stroke="#f2c230" stroke-width=".5"/>`; }).join('');
   const sand = h.sand.map(([x0, y0, x1, y1]) => `<rect x="${f(x0)}" y="${f(y0)}" width="${f(x1 - x0)}" height="${f(y1 - y0)}" rx="3" fill="#e8d6a4"/>`).join('');
   const balls = s.at.map((_, i) => i + 1).filter((p) => !s.done[p - 1]).map((p) => `<circle cx="${f(s.at[p - 1][0])}" cy="${f(s.at[p - 1][1])}" r="2" fill="${BALL_COLOURS[p - 1]}" stroke="rgba(0,0,0,.35)" stroke-width=".5"/>`).join('');
   return `<svg class="golf-mini" viewBox="0 0 60 100" aria-hidden="true"><rect width="60" height="100" rx="4" fill="#43a050"/>${slopes}${sand}${rects}<circle cx="${f(h.cup[0])}" cy="${f(h.cup[1])}" r="2.2" fill="#111"/>${balls}<rect x=".8" y=".8" width="58.4" height="98.4" rx="3.5" fill="none" stroke="#7a4b25" stroke-width="1.6"/></svg>`;

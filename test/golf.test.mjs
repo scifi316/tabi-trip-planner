@@ -9,9 +9,10 @@ const aim = (from, to, p) => { const dx = to[0] - from[0], dy = to[1] - from[1],
 const up = (p) => ({ x: 0, y: -65536, p });
 const down = (p) => ({ x: 0, y: 65536, p });
 const PARS_220 = [7, 6, 6, 6, 6, 7, 7, 6, 6, 6]; // set as before: what a slightly sloppy putter averages, + 0.2, rounded
+const PARS_230 = [3, 2, 3, 3, 6, 5]; // the same, the putter also choosing when to putt (and a little off at it)
 
 test('every hole: tee and cup are on the green, not in a wall, and the par adds up', () => {
-  assert.equal(G.HOLES.length, 41, 'the 2.0 six, twenty-five more (2.1.0) and ten long ones (2.2.0)');
+  assert.equal(G.HOLES.length, 47, 'the 2.0 six, twenty-five more (2.1.0), ten long ones (2.2.0) and six with moving blocks (2.3.0)');
   for (const h of G.HOLES) {
     assert.ok(!G.blocked(h, ...h.tee) && !G.blocked(h, ...h.cup), h.name);
     assert.ok(Math.hypot(h.tee[0] - h.cup[0], h.tee[1] - h.cup[1]) > 40 * G.S, `${h.name}: a real putt from tee to cup`);
@@ -23,9 +24,11 @@ test('every hole: tee and cup are on the green, not in a wall, and the par adds 
   assert.deepEqual(G.HOLES.slice(6, 12).map((h) => G.sloped(h)), [true, true, true, true, true, true], 'the first six new ones each have a slope');
   assert.deepEqual(G.HOLES.slice(12).filter((h) => !G.sloped(h)).map((h) => h.name), ['Pinball', 'Serpentine', 'Archipelago', 'The spiral'], 'the flat ones since: bumpers, walls and sand instead');
   assert.deepEqual(G.HOLES.slice(6, 31).map((h) => h.par), [2, 3, 2, 3, 3, 2, 2, 3, 3, 3, 3, 3, 2, 2, 2, 2, 3, 2, 6, 5, 5, 4, 7, 8, 6], 'the 2.1.0 holes');
-  assert.deepEqual(G.HOLES.slice(31).map((h) => h.par), PARS_220, 'the 2.2.0 ones: long, 6 or 7');
-  assert.deepEqual(G.HOLES.slice(31).filter((h) => h.ramps.length).length, 9, 'all but one with ramps (Keyhole has a gap in a wall instead)');
-  assert.equal(new Set(G.HOLES.map((h) => h.name)).size, 41, 'every hole has its own name');
+  assert.deepEqual(G.HOLES.slice(31, 41).map((h) => h.par), PARS_220, 'the 2.2.0 ones: long, 6 or 7');
+  assert.deepEqual(G.HOLES.slice(31, 41).filter((h) => h.ramps.length).length, 9, 'all but one with ramps (Keyhole has a gap in a wall instead)');
+  assert.deepEqual(G.HOLES.slice(41).map((h) => h.par), PARS_230, 'the 2.3.0 ones');
+  assert.ok(G.HOLES.slice(41).every((h) => h.movers.length) && G.HOLES.slice(0, 41).every((h) => !h.movers.length), 'moving blocks on the 2.3.0 holes only');
+  assert.equal(new Set(G.HOLES.map((h) => h.name)).size, 47, 'every hole has its own name');
 });
 
 // ---------- 2.1.0: slopes, courses, on your own ----------
@@ -49,11 +52,13 @@ test('the 2.0 course still plays exactly as it did: games already going replay t
 });
 
 // ---------- 2.2.0: ramps ----------
-test('the 2.1.0 holes still play exactly as they did: games already going replay the same', () => {
-  // Fingerprinted on 2.1.0 before ramps were added: 52 directions × 6 powers from each tee of all 31
+test('the 2.1.0 and 2.2.0 holes still play exactly as they did: games already going replay the same', () => {
+  // Fingerprinted on 2.1.0 before ramps were added: 52 directions × 6 powers from each tee of all 31;
+  // and on 2.2.0 before moving blocks were added, all 41
+  const fingerprint = (holes) => {
   let acc = 0;
   const mix = (v) => { acc = (Math.imul(acc ^ (v | 0), 2654435761) + 0x9e3779b9) | 0; };
-  for (let h = 0; h < 31; h++) {
+  for (let h = 0; h < holes; h++) {
     const hole = G.HOLES[h];
     for (let d = 0; d < 360; d += 7) for (const p of [3, 17, 33, 50, 71, 100]) {
       const shot = { x: Math.round(Math.cos((d * Math.PI) / 180) * 65536), y: Math.round(Math.sin((d * Math.PI) / 180) * 65536), p };
@@ -61,8 +66,11 @@ test('the 2.1.0 holes still play exactly as they did: games already going replay
       mix(r.at[0]); mix(r.at[1]); mix(r.steps); mix(r.bounces); mix(r.sunk ? 1 : 0);
     }
   }
-  assert.equal(acc, 1454590414, 'every putt ends where it did, after as many steps and bounces');
+  return acc;
+  };
+  assert.equal(fingerprint(31), 1454590414, 'every putt ends where it did, after as many steps and bounces');
   assert.ok(G.HOLES.slice(0, 31).every((h) => h.ramps.length === 0), 'none of them has a ramp');
+  assert.equal(fingerprint(41), 464348616, 'the 2.2.0 ones too');
 });
 
 const shotAt = (d, p) => ({ x: Math.round(Math.cos((d * Math.PI) / 180) * 65536), y: Math.round(Math.sin((d * Math.PI) / 180) * 65536), p });
@@ -112,6 +120,62 @@ test('the ramp holes: no putt from a tee or the foot of a ramp ends on a wall or
 });
 
 const byName = (n) => G.HOLES.find((h) => h.name === n);
+// ---------- 2.3.0: moving blocks ----------
+test('a putt says when it was hit: t, a whole number of steps within the cycle, kept when stored', () => {
+  assert.deepEqual(G.parse({ x: 0, y: -65536, p: 50, t: 1234 }), { x: 0, y: -65536, p: 50, t: 1234 });
+  assert.deepEqual(G.parse({ x: 0, y: -65536, p: 50 }), { x: 0, y: -65536, p: 50 }, 'no t: as before');
+  assert.deepEqual(G.parse({ x: 0, y: -65536, p: 50, t: 0 }), { x: 0, y: -65536, p: 50 }, 't 0: the same as none');
+  for (const t of [-1, G.CYCLE, 1.5, '3', null]) assert.equal(G.parse({ x: 0, y: -65536, p: 50, t }), null, `t ${t} refused`);
+  assert.deepEqual(G.stored(G.parse({ x: 1, y: 2, p: 3, t: 99, extra: 1 })), { x: 1, y: 2, p: 3, t: 99 });
+  // Every block's period divides the cycle, so its time wraps round without a jump
+  for (const h of G.HOLES) for (const mv of h.movers) {
+    assert.equal(G.CYCLE % mv.P, 0, `${h.name}: period ${mv.P}`);
+    assert.equal(G.slid(mv, -mv.phase), 0, 'at the start of its track');
+    assert.equal(G.slid(mv, mv.P / 2 - mv.phase), mv.a, 'at the far end half way round');
+    assert.equal(G.slid(mv, G.CYCLE - mv.phase), 0, 'and back by the end of the cycle');
+  }
+});
+
+test('moving blocks: a door lets a putt through when it’s open and stops it when it’s shut', () => {
+  const h = byName('Sliding doors'), wallY = h.walls[0][1];
+  const through = [];
+  for (let t = 0; t < 360; t += 12) through.push(G.roll(h, h.tee, ...G.velocity(up(55)), { t }).at[1] < wallY);
+  assert.ok(through.includes(true) && through.includes(false), `the same putt, hit at different times: ${through.map((v) => (v ? 'o' : '.')).join('')}`);
+  // The same putt at the same time always ends in the same place
+  const a = G.roll(h, h.tee, ...G.velocity(up(55)), { t: 100 }), b = G.roll(h, h.tee, ...G.velocity(up(55)), { t: 100 });
+  assert.deepEqual([a.at, a.steps], [b.at, b.steps]);
+  // A game plays its putts at their own times
+  const course = [41, 0, 1];
+  const shots = [{ ...up(55), t: 30 }, { ...up(55), t: 210 }];
+  for (const shot of shots) {
+    const s = G.play(G.newGame(course, 1), shot), r = G.roll(h, h.tee, ...G.velocity(shot), { t: shot.t });
+    assert.deepEqual(s.at[0], r.at, 'the game’s putt is the roll at that time');
+  }
+});
+
+test('moving blocks: a ball never stops where one can reach it, never ends up in one or a wall, and is pushed out of the way', () => {
+  let seed = 7; const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+  for (const h of G.HOLES.slice(41)) {
+    assert.ok(!G.reachable(h, ...h.tee) && !G.reachable(h, ...h.cup), `${h.name}: tee and cup out of the blocks' way`);
+    for (let i = 0; i < 400; i++) {
+      let from = h.tee;
+      if (i % 2) for (let k = 0; k < 50; k++) { const p = [Math.floor(rnd() * G.W), Math.floor(rnd() * G.H)]; if (!G.blocked(h, ...p) && !G.reachable(h, ...p)) { from = p; break; } }
+      const d = rnd() * 360, t = Math.floor(rnd() * G.CYCLE), p = 1 + Math.floor(rnd() * 100);
+      const r = G.roll(h, from, ...G.velocity(shotAt(d, p)), { t });
+      const where = `${h.name} from ${from.map((v) => (v / G.S).toFixed(1))} ${d.toFixed(0)}° power ${p} at ${t}`;
+      assert.ok(r.steps < G.HZ * 8, `${where}: rolls ${(r.steps / G.HZ).toFixed(1)}s`);
+      assert.ok(!G.blocked(h, ...r.at) && !G.hitsMover(h, ...r.at, t + r.steps), `${where}: ends in a wall or block`);
+      assert.ok(r.sunk || !G.reachable(h, ...r.at), `${where}: stops where a block can reach it`);
+    }
+  }
+  // Set down in Sliding doors' doorway just as the door comes across: pushed out of its way, not through it
+  const h = byName('Sliding doors'), door = h.movers[0];
+  for (let t = 0; t < door.P; t += 6) {
+    const r = G.roll(h, [36 * G.S, 66 * G.S], 0, 0, { t });
+    assert.ok(!G.reachable(h, ...r.at) && !G.blocked(h, ...r.at), `at ${t}: ends at ${r.at.map((v) => (v / G.S).toFixed(1))}`);
+  }
+});
+
 test('slopes: a hill turns a slow ball away, a dip draws it in, a tilt curves it; flat holes don’t pull', () => {
   const hump = byName('The hump'), [hx, hy] = [hump.hills[0].x, hump.hills[0].y];
   // Rolled gently up the hump a little off its middle: it slides off to that side instead of going over
@@ -157,13 +221,13 @@ test('a ball on a slope comes to rest: against a wall the slope pushes it into, 
 test('every new hole can be played: a careful putter holes out in about par, long and crazy ones included', () => {
   for (const h of G.HOLES.slice(6)) {
     let at = h.tee, k = 0, sunk = false;
-    while (!sunk && k < G.limitOf(h)) { const r = G.roll(h, at, ...G.velocity(careful(h, at))); at = r.at; sunk = r.sunk; k++; }
+    while (!sunk && k < G.limitOf(h)) { const shot = careful(h, at), r = G.roll(h, at, ...G.velocity(shot), { t: shot.t || 0 }); at = r.at; sunk = r.sunk; k++; }
     assert.ok(sunk, `${h.name}: holed`);
     assert.ok(k <= h.par + 1, `${h.name}: ${k} strokes, par ${h.par}`);
   }
 });
 
-test('courses: 3 or 4 different holes in a random order, from all forty-one, never two crazy or three long ones; odd ones refused', () => {
+test('courses: 3 or 4 different holes in a random order, from all forty-seven, never two crazy or three long ones; odd ones refused', () => {
   let seed = 3; const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x80000000);
   const sizes = new Set(), seen = new Set(), longs = new Set();
   for (let i = 0; i < 300; i++) {
@@ -177,10 +241,10 @@ test('courses: 3 or 4 different holes in a random order, from all forty-one, nev
   }
   assert.deepEqual([...longs].sort(), [0, 1, 2], 'none, one or two long ones');
   assert.deepEqual([...sizes].sort(), [3, 4]);
-  assert.equal(seen.size, 41, 'every hole comes up');
+  assert.equal(seen.size, 47, 'every hole comes up');
   assert.ok(G.validCourse(G.pickCourse()), 'with Math.random too');
-  assert.ok(G.pickCourse(() => 0.999999).every((h) => h < 41), 'never past the last hole');
-  for (const bad of [null, [], [1, 2], [1, 1, 2], [0, 1, 41], [0, 1, -1], [0, 1, 2.5], '012', [0, 1, 2, 3, 4, 5, 6]]) assert.equal(G.validCourse(bad), false, JSON.stringify(bad));
+  assert.ok(G.pickCourse(() => 0.999999).every((h) => h < 47), 'never past the last hole');
+  for (const bad of [null, [], [1, 2], [1, 1, 2], [0, 1, 47], [0, 1, -1], [0, 1, 2.5], '012', [0, 1, 2, 3, 4, 5, 6]]) assert.equal(G.validCourse(bad), false, JSON.stringify(bad));
   assert.equal(G.validCourse(G.CLASSIC), true, 'the 2.0 six');
 });
 
@@ -309,6 +373,10 @@ test('on screen: height lines and a key on holes with slopes, and a putt’s pla
   assert.match(view, /Dark rings: a dip\. The ball rolls into it\./);
   assert.match(view, /Lines and arrows: a slope\./);
   assert.match(view, /keyEl\.hidden = !key;/, 'no key on a flat hole');
+  // 2.3.0: moving blocks drawn where they are at the time, putts say when they were hit, and the key
+  assert.match(view, /const T = anim \? anim\.t \+ anim\.i \* G\.FRAME_EVERY : moverTime\(\);/, 'blocks drawn at the putt’s own time while it plays back');
+  assert.match(view, /if \(G\.holeOf\(s\)\.movers\.length\) shot\.t = moverTime\(\);/, 'a putt on a hole with blocks says when');
+  assert.match(view, /Moving block: time your putt\. It pushes the ball out of its way\./);
   // 2.2.0: ramps drawn, in the key, and a jumping ball drawn up off the green
   assert.match(view, /for \(const rp of hole\.ramps\) \{/, 'ramps drawn');
   assert.match(view, /Ramp: hit it hard and the ball jumps, over walls too\. Too soft and it rolls back\./);
