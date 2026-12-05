@@ -229,6 +229,7 @@ async function startApp() {
   loaded.chat = import('./chat.js');
   await import('./location.js');
   const m = await loaded.map;
+  await m.prepareWorker(); // so the map also works offline (TA-73)
   m.initMap();
   on('theme', () => m.setMapStyle());
 
