@@ -1391,7 +1391,9 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
         if (url.searchParams.get('format') === 'expenses') {
           const rows = db.prepare('SELECT * FROM expenses WHERE deleted_at IS NULL ORDER BY date, created_at').all().map(expenseRow).filter((e) => canSeeExpense(user, e));
           const names = Object.fromEntries(listUsers().map((u) => [u.id, u.name]));
-          const q = (s) => `"${String(s ?? '').replace(/"/g, '""')}"`;
+          // A text cell starting with = + - @ (or a tab or return) would be run as a formula when the file is
+          // opened in a spreadsheet (TA-69): a ' in front makes it plain text
+          const q = (s) => { const v = String(s ?? ''); return `"${(/^[=+\-@\t\r]/.test(v) ? `'${v}` : v).replace(/"/g, '""')}"`; };
           const csv = ['date,title,kind,amount,currency,rate,paid_by,split,visibility,category'].concat(rows.map((e) =>
             [e.date, q(e.title), e.kind, e.amount / 10 ** CURRENCIES[e.currency], e.currency, e.rate, q(names[e.paidBy]),
               q(e.shares.map((s) => `${names[s.userId]}:${s.amount / 10 ** CURRENCIES[e.currency]}`).join('; ')), e.visibility, e.category || ''].join(','))).join('\n');
