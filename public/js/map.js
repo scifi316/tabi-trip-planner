@@ -70,6 +70,20 @@ export function setMapStyle() {
   map.setStyle(url, { diff: false });
 }
 
+// MapLibre's worker (TA-73, #55) starts from a copy fetched through the service worker, so it loads offline
+// too. Chromium doesn't send a worker's own script request through the service worker, and MapLibre asks
+// for maplibre-gl-worker.mjs?v=…, which isn't what's cached: offline the worker failed to load, so pins
+// didn't cluster and saved map areas couldn't be drawn. A worker started from a blob: URL also belongs to
+// the page's service worker, so the map tiles it fetches can come from the cache.
+export async function prepareWorker() {
+  try {
+    const r = await fetch('/vendor/maplibre-gl/maplibre-gl-worker.mjs');
+    if (!r.ok) return false;
+    maplibregl.setWorkerUrl(URL.createObjectURL(new Blob([await r.arrayBuffer()], { type: 'text/javascript' })));
+    return true;
+  } catch { return false; } // MapLibre's own URL, as before
+}
+
 export function initMap() {
   styleUrl = themeStyleUrl();
   map = new maplibregl.Map({
