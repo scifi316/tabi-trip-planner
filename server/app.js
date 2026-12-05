@@ -15,7 +15,7 @@ import { createMeetups } from './meetups.js';
 import { readiness, summary as readySummary, cleanReport } from './ready.js';
 import { imageSize } from './images.js';
 import { createPusher } from './push.js';
-import { createChat, isKlipyMedia } from './chat.js';
+import { createChat, isKlipyMedia, dmId, dmPair } from './chat.js';
 import { createGames } from './games.js';
 import { createSolo } from './solo.js';
 import { APK_MAX, appInfo, assetLinks } from './apk.js';
@@ -2068,13 +2068,45 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
           for (const [t, c] of [['expenses', 'paid_by'], ['expenses', 'created_by'], ['expenses', 'updated_by'], ['places', 'created_by'], ['places', 'removed_by'], ['activity', 'user_id'], ['attachments', 'created_by']]) {
             db.prepare(`UPDATE ${t} SET ${c} = ? WHERE ${c} = ?`).run(to.id, from.id);
           }
+          // TA-70 (#51): everything else they made or did moves too, so none of it points at a deleted
+          // account (chat messages showing as "Someone", photos and emojis nobody can remove)
+          for (const [t, c] of [['places', 'updated_by'], ['chat_messages', 'user_id'], ['daily_photos', 'user_id'], ['stays', 'created_by'], ['legs', 'created_by'],
+            ['custom_emojis', 'created_by'], ['subgroups', 'created_by'], ['reactions', 'from_id'], ['reactions', 'to_id'], ['notifications', 'actor_id'],
+            ['meetups', 'created_by'], ['games', 'p1'], ['games', 'p2'], ['games', 'first'], ['games', 'winner'], ['game_moves', 'user_id'], ['solo_scores', 'user_id'],
+            ['users', 'removed_by'], ['password_resets', 'created_by']]) {
+            db.prepare(`UPDATE ${t} SET ${c} = ? WHERE ${c} = ?`).run(to.id, from.id);
+          }
+          // One row per person: where both accounts have one (the same reaction, like or answer), the new account's stays
+          for (const t of ['chat_reactions', 'photo_likes', 'meetup_answers', 'chat_reads']) {
+            db.prepare(`UPDATE OR IGNORE ${t} SET user_id = ? WHERE user_id = ?`).run(to.id, from.id);
+            db.prepare(`DELETE FROM ${t} WHERE user_id = ?`).run(from.id);
+          }
+          // Their direct messages become the new account's: "dm:<old>-<them>" is now "dm:<new>-<them>", joining any
+          // the new account already has with that person (a DM between the two accounts stays as it was)
+          const renamed = new Map();
+          for (const { chat: c } of db.prepare("SELECT DISTINCT chat FROM chat_messages WHERE chat LIKE 'dm:%' UNION SELECT DISTINCT chat FROM chat_reads WHERE chat LIKE 'dm:%' UNION SELECT DISTINCT chat FROM games WHERE chat LIKE 'dm:%'").all()) {
+            const pair = dmPair(c);
+            if (!pair || !pair.includes(from.id)) continue;
+            const other = pair[0] === from.id ? pair[1] : pair[0];
+            if (other !== to.id) renamed.set(c, dmId(to.id, other));
+          }
+          for (const [old, into] of renamed) {
+            db.prepare('UPDATE chat_messages SET chat = ? WHERE chat = ?').run(into, old);
+            db.prepare('UPDATE games SET chat = ? WHERE chat = ?').run(into, old);
+            for (const r of db.prepare('SELECT user_id, last_id FROM chat_reads WHERE chat = ?').all(old)) { // keep the furthest read
+              db.prepare('INSERT INTO chat_reads(user_id, chat, last_id) VALUES(?, ?, ?) ON CONFLICT(user_id, chat) DO UPDATE SET last_id = MAX(last_id, excluded.last_id)').run(r.user_id, into, r.last_id);
+            }
+            db.prepare('DELETE FROM chat_reads WHERE chat = ?').run(old);
+          }
           // A payment between the two accounts is now a payment to yourself: drop it
           db.prepare("UPDATE expenses SET deleted_at = ? WHERE kind = 'payment' AND deleted_at IS NULL AND paid_by = ? AND id IN (SELECT expense_id FROM expense_shares WHERE user_id = ?) AND (SELECT COUNT(*) FROM expense_shares WHERE expense_id = expenses.id) = 1").run(now(), to.id, to.id);
           db.prepare('DELETE FROM users WHERE id = ?').run(from.id);
         });
         broadcast({ t: 'users', users: listUsers() });
         for (const id of touched) broadcastExpense(id);
-        logActivity(user.id, `${user.name} merged ${from.name}’s old account into ${to.name}. Their expenses now count for ${to.name}.`);
+        // Everyone's chats, photos, stays, travel and emojis now show the new account: send them again
+        broadcastStays(); broadcastLegs(); broadcastPhotos(); broadcast({ t: 'emojis', list: customEmojis() }); chat.sendChatList(onlineIds());
+        logActivity(user.id, `${user.name} merged ${from.name}’s old account into ${to.name}. Their expenses, messages, photos and everything else they added now count for ${to.name}.`);
         notifier.notify([{ userId: to.id, kinds: ['people', 'expenses'], text: `${user.name} moved the expenses from your old account (${from.name}) onto this one` }], { actorId: user.id, ref: { type: 'user', id: to.id } });
         return { ok: true, expenses: touched.length };
       }
