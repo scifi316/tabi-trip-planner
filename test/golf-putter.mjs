@@ -43,19 +43,23 @@ export function walk(h, x, y) {
   return Number.isFinite(best) ? best : 999;
 }
 const shotAt = (i, j) => ({ x: Math.round(Math.cos((i * 2 * Math.PI) / 180) * 65536), y: Math.round(Math.sin((i * 2 * Math.PI) / 180) * 65536), p: 4 + j * 4 });
-// The safest good putt from `from` on hole `h`: of every 2° and 4 power
+// The safest good putt from `from` on hole `h`: of every 2° and 4 power. On a hole with moving blocks
+// (2.3.0) it also picks when to putt, from four moments in the blocks' cycle, and the putt says when (t).
 export function careful(h, from) {
   const D = 180, P = 25, dist = new Float64Array(D * P);
-  for (let i = 0; i < D; i++) for (let j = 0; j < P; j++) {
-    const r = G.roll(h, from, ...G.velocity(shotAt(i, j)));
-    dist[i * P + j] = r.sunk ? 0 : walk(h, r.at[0], r.at[1]);
-  }
+  const cycle = h.movers.reduce((m, mv) => Math.max(m, mv.P), 0), times = cycle ? [0, 1, 2, 3].map((q) => (q * cycle) / 4) : [0];
   let top = null;
-  for (let i = 0; i < D; i++) for (let j = 0; j < P; j++) {
-    let sum = 0, n = 0;
-    for (let a = -2; a <= 2; a++) for (let b = -1; b <= 1; b++) { const jj = j + b; if (jj >= 0 && jj < P) { sum += dist[((i + a + D) % D) * P + jj]; n++; } }
-    const v = sum / n + dist[i * P + j];
-    if (!top || v < top.v) top = { v, i, j };
+  for (const t of times) {
+    for (let i = 0; i < D; i++) for (let j = 0; j < P; j++) {
+      const r = G.roll(h, from, ...G.velocity(shotAt(i, j)), { t });
+      dist[i * P + j] = r.sunk ? 0 : walk(h, r.at[0], r.at[1]);
+    }
+    for (let i = 0; i < D; i++) for (let j = 0; j < P; j++) {
+      let sum = 0, n = 0;
+      for (let a = -2; a <= 2; a++) for (let b = -1; b <= 1; b++) { const jj = j + b; if (jj >= 0 && jj < P) { sum += dist[((i + a + D) % D) * P + jj]; n++; } }
+      const v = sum / n + dist[i * P + j];
+      if (!top || v < top.v) top = { v, i, j, t };
+    }
   }
-  return shotAt(top.i, top.j);
+  return top.t ? { ...shotAt(top.i, top.j), t: top.t } : shotAt(top.i, top.j);
 }

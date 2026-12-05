@@ -2,6 +2,18 @@
   "about": "What's new in Tabi, newest first. Every release that changes package.json's version adds an entry here in the same pull request (test/changelog.test.mjs checks). Write changes for the people using the app, one short sentence each.",
   "releases": [
     {
+      "version": "2.3.0",
+      "date": "2026-12-05",
+      "tickets": [
+        "TA-68"
+      ],
+      "changes": [
+        "Six new mini golf holes with moving blocks, forty-seven in all: Sliding doors, Windmill, Goalkeeper, Traffic, Pistons and Clockwork.",
+        "Time your putt: the blocks keep moving while you aim, and one that runs into the ball pushes it out of its way.",
+        "Both players see every putt play out the same, with the blocks where they were when it was hit."
+      ]
+    },
+    {
       "version": "2.2.0",
       "date": "2026-12-02",
       "tickets": [
