@@ -603,10 +603,10 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
     return `<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>${esc(getTrip().name)}</name>${folders}</Document></kml>`;
   }
 
-  // Frankfurter moved to api.frankfurter.dev; the old host still answers, so it's the fallback.
+  // api.frankfurter.app only redirects to api.frankfurter.dev, so the fallback is a separate host with the same API and ECB data.
   async function fxFetch(pathAndQuery) {
     let last;
-    for (const host of ['https://api.frankfurter.dev/v1', 'https://api.frankfurter.app']) {
+    for (const host of ['https://api.frankfurter.dev/v1', 'https://allratestoday.com/api/compat/frankfurter']) {
       try {
         const r = await fetch(host + pathAndQuery, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(8000) });
         if (!r.ok) throw new Error(`rates service returned ${r.status}`);
@@ -1099,7 +1099,7 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
         } catch (e) { return send(res, 502, { error: e.message }); }
       }
 
-      // Exchange rates (frankfurter.app, ECB data, free) — cached for 6 hours
+      // Exchange rates (ECB data, see fxFetch) — cached for 6 hours
       if (p === '/api/rate' && req.method === 'GET') {
         const from = String(url.searchParams.get('from') || '').toUpperCase();
         const to = String(url.searchParams.get('to') || getTrip().currency).toUpperCase();
