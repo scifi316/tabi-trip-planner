@@ -300,6 +300,6 @@ Browsers, iOS Safari in particular, pause GPS when a web app is in the backgroun
 
 - **OpenFreeMap**: map tiles (© OpenMapTiles, © OpenStreetMap contributors).
 - **Photon by Komoot**: search. Requests go through your server and are cached there.
-- **frankfurter.app**: exchange rates (European Central Bank data).
+- **Frankfurter** (api.frankfurter.dev): exchange rates (European Central Bank data). If it's down, the server asks **allratestoday.com** for the same data.
 - **Google Maps**: only as outbound links for directions, plus server-side fetches to resolve share links and download public My Maps.
 - **Tesseract.js**: OCR, served from your own server and run on the phone.

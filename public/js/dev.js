@@ -545,7 +545,7 @@ const activityView = {
 };
 
 // ----- Network -----
-const netLabel = (h) => /photon/.test(h) ? 'Search (Photon)' : /r2\.cloudflarestorage|amazonaws|localhost:9500/.test(h) ? 'Storage (R2)' : /frankfurter/.test(h) ? 'Exchange rates'
+const netLabel = (h) => /photon/.test(h) ? 'Search (Photon)' : /r2\.cloudflarestorage|amazonaws|localhost:9500/.test(h) ? 'Storage (R2)' : /frankfurter|allratestoday/.test(h) ? 'Exchange rates'
   : /google/.test(h) || /goo\.gl/.test(h) ? 'Google (links, My Maps)' : /apple/.test(h) ? 'Apple Maps' : h;
 const networkView = {
   mount(v) {
