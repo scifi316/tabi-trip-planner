@@ -422,7 +422,7 @@ export function openExpense(existing) {
       const r = await api(`/api/rate?from=${d.currency}&to=${base()}`);
       d.rate = r.rate;
       $('[data-rate]').value = r.rate;
-      $('[data-rate-note]').textContent = r.date ? `rate from ${r.date}` : '';
+      $('[data-rate-note]').textContent = r.date ? `${r.stale ? 'saved rate' : 'rate'} from ${r.date}` : '';
     } catch (e) {
       // Offline: fall back to the rates saved on this device by the converter
       const t = savedTable(), r = marketRate(t, d.currency, base());

@@ -603,17 +603,21 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
     return `<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>${esc(getTrip().name)}</name>${folders}</Document></kml>`;
   }
 
-  // Frankfurter moved to api.frankfurter.dev; the old host still answers, so it's the fallback.
+  // Exchange rates come from Frankfurter only (its old host just redirects here). When it can't be
+  // reached, the last rates saved are used instead (TA-74).
+  const FX_KEEP = 365 * 864e5;
   async function fxFetch(pathAndQuery) {
-    let last;
-    for (const host of ['https://api.frankfurter.dev/v1', 'https://api.frankfurter.app']) {
-      try {
-        const r = await fetch(host + pathAndQuery, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(8000) });
-        if (!r.ok) throw new Error(`rates service returned ${r.status}`);
-        return await r.json();
-      } catch (e) { last = e; }
-    }
-    throw last;
+    const r = await fetch('https://api.frankfurter.dev/v1' + pathAndQuery, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(8000) });
+    if (!r.ok) throw new Error(`rates service returned ${r.status}`);
+    return r.json();
+  }
+  // The newest saved rate for a pair: its own last lookup, or worked out from the converter's saved table
+  function savedRate(from, to) {
+    const pair = cache.get(`fx:${from}:${to}`, FX_KEEP), t = cache.get('fx:table', FX_KEEP);
+    const a = t?.rates?.[from], b = t?.rates?.[to];
+    const cross = a && b ? { rate: +(b / a).toPrecision(6), date: t.date } : null;
+    const best = pair && cross ? (String(cross.date || '') > String(pair.date || '') ? cross : pair) : pair || cross;
+    return best && { ...best, stale: true };
   }
 
   // Every file the trip still uses, for the storage upkeep (same tables as dropBlobIfUnused)
@@ -1099,7 +1103,7 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
         } catch (e) { return send(res, 502, { error: e.message }); }
       }
 
-      // Exchange rates (frankfurter.app, ECB data, free) — cached for 6 hours
+      // Exchange rates (Frankfurter, ECB data, free) — cached for 6 hours; the last saved one if it's down
       if (p === '/api/rate' && req.method === 'GET') {
         const from = String(url.searchParams.get('from') || '').toUpperCase();
         const to = String(url.searchParams.get('to') || getTrip().currency).toUpperCase();
@@ -1115,7 +1119,11 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
           const out = { rate, date: j.date };
           cache.set(key, out);
           return send(res, 200, out);
-        } catch { return send(res, 502, { error: 'Could not look up the exchange rate. Type it in instead.' }); }
+        } catch {
+          const saved = savedRate(from, to);
+          if (saved) return send(res, 200, saved);
+          return send(res, 502, { error: 'Could not look up the exchange rate. Type it in instead.' });
+        }
       }
 
       // All rates against EUR (ECB via Frankfurter), for the converter. Cached for 6 hours.
@@ -1130,7 +1138,7 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
           cache.set('fx:table', out);
           return send(res, 200, out);
         } catch {
-          const old = cache.get('fx:table', 365 * 864e5);
+          const old = cache.get('fx:table', FX_KEEP);
           if (old) return send(res, 200, { ...old, stale: true });
           return send(res, 502, { error: 'Could not look up exchange rates right now.' });
         }
