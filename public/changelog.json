@@ -2,6 +2,26 @@
   "about": "What's new in Tabi, newest first. Every release that changes package.json's version adds an entry here in the same pull request (test/changelog.test.mjs checks). Write changes for the people using the app, one short sentence each.",
   "releases": [
     {
+      "version": "2.3.1",
+      "date": "2026-12-22",
+      "tickets": [
+        "TA-69",
+        "TA-70",
+        "TA-71",
+        "TA-72",
+        "TA-73",
+        "TA-74"
+      ],
+      "changes": [
+        "Fixed: with no connection, pins on the map cluster again, and saved map areas can be drawn.",
+        "Fixed: merging a former member's old account into their new one now brings their messages, direct messages, photos, stays, travel, emojis and games too, not just expenses.",
+        "If exchange rates can't be looked up, an expense uses the last saved rate and shows its date. You can still change it.",
+        "Receipts have to be real pictures, and ones never added to an expense are deleted after 3 days.",
+        "The expenses CSV shows titles and names that look like formulas as plain text in spreadsheets.",
+        "Developer console: the Servers table fits its panel."
+      ]
+    },
+    {
       "version": "2.3.0",
       "date": "2026-12-05",
       "tickets": [
