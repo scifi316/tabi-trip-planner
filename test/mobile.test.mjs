@@ -181,5 +181,5 @@ test('scrolling back through a chat, only the day you\'re reading shows its date
 test('the games button describes every game', () => {
   const chat = read('public/js/chat.js');
   assert.doesNotMatch(chat, /Connect 4 and pool with anyone/);
-  assert.match(chat, /Games: Connect 4, pool, mini golf and Temari/);
+  assert.match(chat, /Games: Connect 4, pool, mini golf, Battleship and Temari/);
 });

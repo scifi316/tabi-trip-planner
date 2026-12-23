@@ -274,7 +274,7 @@ function renderList() {
   const total = state.chats.reduce((a, c) => a + (c.unread || 0), 0);
   const myGames = waitingOnMe();
   r.querySelector('[data-head]').innerHTML = `${meButton()}<div class="grow"><h1>Chat</h1><div class="sub">${total ? `${total} unread` : state.conn === 'online' ? 'Everyone, your subgroups and direct messages' : 'Offline. Messages send when you reconnect'}</div></div>
-    <button class="icon-btn games-btn" data-games-all aria-label="Games${myGames ? `: ${myGames} waiting for you` : ''}" data-tip="Games: Connect 4, pool, mini golf and Temari">${icon('game')}${myGames ? `<span class="games-badge num">${myGames}</span>` : ''}</button>
+    <button class="icon-btn games-btn" data-games-all aria-label="Games${myGames ? `: ${myGames} waiting for you` : ''}" data-tip="Games: Connect 4, pool, mini golf, Battleship and Temari">${icon('game')}${myGames ? `<span class="games-badge num">${myGames}</span>` : ''}</button>
     <button class="icon-btn" data-new-dm aria-label="New message" data-tip="Message someone directly">${icon('pencil')}</button>`;
   r.querySelector('[data-games-all]').onclick = () => openLobby('trip');
   r.querySelector('[data-new-dm]').onclick = pickDm;

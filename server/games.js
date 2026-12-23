@@ -6,12 +6,16 @@
 // connection is stored once. Each move also says which move number it is (seq): one made against an
 // out-of-date board is refused, and the reply carries the game as the server has it so the phone resyncs.
 //
+// Battleship (2.6) has secrets: where each player's ships are. So a game is written out for one person at
+// a time (out(g, userId)), and a kind with `hide` leaves out what that person mustn't see until it's over.
+//
 // Pool (TA-30): the server runs each shot through the shared physics and stores the result with it
 // (every ball's position and a hash). That result is final: a phone whose own replay ends differently
 // snaps to it and reports the difference to the developer console.
 import * as connect4 from '../public/js/games/connect4.js';
 import * as pool from '../public/js/games/pool.js';
 import * as golf from '../public/js/games/golf.js';
+import * as battleship from '../public/js/games/battleship.js';
 
 // What each kind of game needs: read a move from a phone, the game so far, whose turn it is, why a move
 // isn't allowed, the game after a move, what to store, and how it ends. Players are 1 (who moves first)
@@ -61,6 +65,25 @@ export const GAME_KINDS = {
     over: (s) => golf.over(s),
     winner: (s) => s.winner,
   },
+  // Battleship (2.6): both place their ships, in either order, then take turns firing
+  bs: {
+    name: 'Battleship', rules: battleship,
+    parse: (m) => battleship.parse(m),
+    state: (moves) => battleship.replay(moves.map((x) => x.m)),
+    next: (s) => s.next,
+    can: (s, no) => battleship.canMove(s, no),
+    // Placing ships doesn't wait for the other player's, so it doesn't matter if theirs arrived first
+    anySeq: (mv) => !!mv?.f,
+    illegal: (s, mv, no) => battleship.illegal(s, mv, no),
+    play: (s, mv, no) => battleship.play(s, mv, no),
+    store: (mv, after) => after.move,
+    over: (s) => battleship.over(s),
+    winner: (s) => s.winner,
+    hide: (m, no) => battleship.hide(m, no),
+    accepted: 'Place your ships',
+    // Nobody's turn yet: the other player still has ships to place
+    nudge: (s, name) => (battleship.placing(s) ? `${name} is ready for Battleship. Place your ships` : ''),
+  },
 };
 // A mini golf game's holes, as stored (a JSON list); none, or anything odd: the 2.0 course
 export function courseOf(g) {
@@ -76,7 +99,12 @@ export function createGames({ db, now = Date.now, chat, nameOf, isActive, sendTo
   const movesOf = (id) => db.prepare('SELECT seq, user_id, move, created_at FROM game_moves WHERE game_id = ? ORDER BY seq').all(id)
     .map((m) => ({ by: m.user_id, m: JSON.parse(m.move), at: m.created_at }));
   const kindOf = (g) => GAME_KINDS[g.kind];
-  const wire = (g) => { const moves = movesOf(g.id); return kindOf(g)?.wire ? kindOf(g).wire(moves) : moves; };
+  const noOf = (g, id) => (id === g.first ? 1 : id === g.p1 || id === g.p2 ? 2 : 0); // who → rules' player 1 or 2, 0 for anyone else
+  const wire = (g, viewer) => {
+    const moves = movesOf(g.id), k = kindOf(g);
+    if (k?.hide && g.status !== 'over') return moves.map((x) => ({ ...x, m: k.hide(x.m, noOf(g, viewer)) }));
+    return k?.wire ? k.wire(moves) : moves;
+  };
   const other = (g, id) => (g.p1 === id ? g.p2 : g.p1);
   const second = (g) => other(g, g.first);
   const playerId = (g, no) => (no === 1 ? g.first : no === 2 ? second(g) : null); // rules' player 1 or 2 → who
@@ -84,22 +112,25 @@ export function createGames({ db, now = Date.now, chat, nameOf, isActive, sendTo
   const isPlayer = (g, id) => g.p1 === id || g.p2 === id;
   const canWatch = (userId, g) => isPlayer(g, userId) || chat.canSee(userId, g.chat);
 
-  function out(g) {
+  // The game as one person may see it (no viewer: as someone watching)
+  function out(g, viewer = null) {
     return {
       id: g.id, kind: g.kind, chat: g.chat, players: [g.p1, g.p2], first: g.first, status: g.status, result: g.result || null,
       winner: g.winner || null, rematchOf: g.rematch_of || null, rematchId: g.rematch_id || null, messageId: g.message_id || null,
-      createdAt: g.created_at, updatedAt: g.updated_at, endedAt: g.ended_at || null, moves: wire(g),
+      createdAt: g.created_at, updatedAt: g.updated_at, endedAt: g.ended_at || null, moves: wire(g, viewer),
       ...(g.kind === 'pool' ? { rules: g.rules || 1 } : {}),
       ...(g.kind === 'golf' ? { course: courseOf(g) } : {}),
     };
   }
-  // Players and everyone who can see the chat get every change
-  function publish(g) {
+  // Players and everyone who can see the chat get every change. Returns the game as `viewer` sees it.
+  function publish(g, viewer) {
     const who = new Set(chat.members(g.chat));
     for (const id of [g.p1, g.p2]) if (isActive(id)) who.add(id);
-    const msg = { t: 'game', g: out(g) };
-    sendToUsers([...who], msg);
-    return msg.g;
+    if (kindOf(g)?.hide && g.status !== 'over') { // each player gets their own version
+      for (const id of [g.p1, g.p2]) if (who.delete(id)) sendToUsers([id], { t: 'game', g: out(g, id) });
+    }
+    sendToUsers([...who], { t: 'game', g: out(g) });
+    return out(g, viewer);
   }
   // Tell a player, unless they have this game on screen (TA-25)
   function tellAbout(g, userId, text, actorId = null) {
@@ -137,28 +168,29 @@ export function createGames({ db, now = Date.now, chat, nameOf, isActive, sendTo
     const cid = clientId ? String(clientId).slice(0, 64) : null;
     if (cid) { // the same challenge sent twice
       const dup = db.prepare('SELECT * FROM games WHERE p1 = ? AND client_id = ?').get(user.id, cid);
-      if (dup) return out(dup);
+      if (dup) return out(dup, user.id);
     }
     // One open game per pair and kind: a second challenge opens the one already going
     const open = db.prepare(`SELECT * FROM games WHERE kind = ? AND status IN ('invited', 'active') AND ((p1 = ? AND p2 = ?) OR (p1 = ? AND p2 = ?)) ORDER BY id DESC LIMIT 1`)
       .get(kind, user.id, opp, opp, user.id);
-    if (open) return { ...out(open), existing: true };
+    if (open) return { ...out(open, user.id), existing: true };
     const recent = db.prepare('SELECT COUNT(*) n FROM games WHERE p1 = ? AND created_at > ?').get(user.id, now() - 3600e3).n;
     if (recent >= CREATE_RATE) fail('That’s a lot of games. Wait a while before starting another.');
     const g = insert(user, { kind, chatId, opponent: opp, first: user.id, clientId: cid });
     tellAbout(g, opp, `${user.name} challenged you to ${GAME_KINDS[kind].name}${chat.dmOther(chatId, opp) ? '' : ` in ${where(chatId)}`}`, user.id);
-    return publish(g);
+    return publish(g, user.id);
   }
 
   function accept(user, id) {
     const g = get(id);
     if (!g) fail('That game is gone.');
-    if (g.status === 'active' && g.p2 === user.id) return out(g); // tapped twice
+    if (g.status === 'active' && g.p2 === user.id) return out(g, user.id); // tapped twice
     if (g.status !== 'invited') fail(g.status === 'cancelled' ? `${nameOf(g.p1)} took the challenge back.` : 'That challenge is over.');
     if (g.p2 !== user.id) fail('Only the person challenged can accept.');
     const a = touch(g, { status: 'active' });
-    if (a.first !== user.id) tellAbout(a, a.first, `${user.name} accepted your ${kindOf(a).name} challenge. Your move`, user.id);
-    return publish(a);
+    if (kindOf(a).accepted) tellAbout(a, a.p1, `${user.name} accepted your ${kindOf(a).name} challenge. ${kindOf(a).accepted}`, user.id);
+    else if (a.first !== user.id) tellAbout(a, a.first, `${user.name} accepted your ${kindOf(a).name} challenge. Your move`, user.id);
+    return publish(a, user.id);
   }
   function decline(user, id) {
     const g = get(id);
@@ -167,14 +199,14 @@ export function createGames({ db, now = Date.now, chat, nameOf, isActive, sendTo
     if (g.p2 !== user.id) fail('Only the person challenged can decline.');
     const d = touch(g, { status: 'declined', ended_at: now() });
     tellAbout(d, d.p1, `${user.name} said no to ${kindOf(d).name} this time`, user.id);
-    return publish(d);
+    return publish(d, user.id);
   }
   function cancel(user, id) {
     const g = get(id);
     if (!g) fail('That game is gone.');
     if (g.status !== 'invited') fail('It’s already started. Resign instead.');
     if (g.p1 !== user.id) fail('Only the person who challenged can take it back.');
-    return publish(touch(g, { status: 'cancelled', ended_at: now() }));
+    return publish(touch(g, { status: 'cancelled', ended_at: now() }), user.id);
   }
 
   // ---- playing ----
@@ -186,21 +218,21 @@ export function createGames({ db, now = Date.now, chat, nameOf, isActive, sendTo
     if (!isPlayer(g, user.id)) fail('You’re watching this game. Only the players can move.');
     const cid = clientId ? String(clientId).slice(0, 64) : null;
     if (cid && db.prepare('SELECT 1 FROM game_moves WHERE game_id = ? AND user_id = ? AND client_id = ?').get(g.id, user.id, cid)) {
-      return { ok: true, g: out(g), resent: true }; // already stored: the reply just got lost
+      return { ok: true, g: out(g, user.id), resent: true }; // already stored: the reply just got lost
     }
-    const conflict = (error) => ({ ok: false, error, g: out(g) });
+    const conflict = (error) => ({ ok: false, error, g: out(g, user.id) });
     if (g.status === 'invited') return conflict(g.p2 === user.id ? 'Accept the challenge first.' : `Waiting for ${nameOf(g.p2)} to accept.`);
     if (g.status !== 'active') return conflict('This game is over.');
     const k = kindOf(g);
     const moves = movesOf(g.id);
     const n = moves.length;
-    if (seq != null && +seq !== n) return conflict('The game moved on. Here’s the board as it is now.');
-    const s = k.state(moves, g);
-    if (playerId(g, k.next(s)) !== user.id) return conflict(`It’s ${nameOf(other(g, user.id))}’s turn.`);
     const mv = k.parse(m);
-    const why = k.illegal(s, mv);
+    if (seq != null && +seq !== n && !k.anySeq?.(mv)) return conflict('The game moved on. Here’s the board as it is now.');
+    const s = k.state(moves, g), no = noOf(g, user.id);
+    if (!(k.can ? k.can(s, no) : k.next(s) === no)) return conflict(k.nudge?.(s, '') ? `Waiting for ${nameOf(other(g, user.id))} to place ships.` : `It’s ${nameOf(other(g, user.id))}’s turn.`);
+    const why = k.illegal(s, mv, no);
     if (why) return conflict(why);
-    const after = k.play(s, mv);
+    const after = k.play(s, mv, no);
     db.prepare('INSERT INTO game_moves(game_id, seq, user_id, move, client_id, created_at) VALUES(?, ?, ?, ?, ?, ?)').run(g.id, n, user.id, JSON.stringify(k.store(mv, after)), cid, now());
     const opp = other(g, user.id);
     let fresh;
@@ -215,8 +247,9 @@ export function createGames({ db, now = Date.now, chat, nameOf, isActive, sendTo
       fresh = touch(g, {});
       // Only when the turn passes (in pool, potting one of yours means you go again)
       if (playerId(g, k.next(after)) === opp) tellAbout(fresh, opp, `Your turn in ${k.name} against ${user.name}`, user.id); // repeats merge: one unread "your turn" per game
+      else { const nudge = k.nudge?.(after, user.name); if (nudge) tellAbout(fresh, opp, nudge, user.id); }
     }
-    return { ok: true, g: publish(fresh) };
+    return { ok: true, g: publish(fresh, user.id) };
   }
 
   function resign(user, id) {
@@ -224,11 +257,11 @@ export function createGames({ db, now = Date.now, chat, nameOf, isActive, sendTo
     if (!g) fail('That game is gone.');
     if (!isPlayer(g, user.id)) fail('Only the players can resign.');
     if (g.status === 'invited') return g.p1 === user.id ? cancel(user, id) : decline(user, id);
-    if (g.status !== 'active') return out(g);
+    if (g.status !== 'active') return out(g, user.id);
     const opp = other(g, user.id);
     const r = touch(g, { status: 'over', result: 'resign', winner: opp, ended_at: now() });
     tellAbout(r, opp, `${user.name} resigned. You won ${kindOf(r).name}`, user.id);
-    return publish(r);
+    return publish(r, user.id);
   }
 
   // A new game between the same two, in the same chat. The other player moves first this time.
@@ -237,13 +270,13 @@ export function createGames({ db, now = Date.now, chat, nameOf, isActive, sendTo
     if (!g) fail('That game is gone.');
     if (!isPlayer(g, user.id)) fail('Only the players can ask for a rematch.');
     if (g.status !== 'over') fail('Finish this game first.');
-    if (g.rematch_id) return out(get(g.rematch_id)); // the other player asked first
+    if (g.rematch_id) return out(get(g.rematch_id), user.id); // the other player asked first
     const opp = other(g, user.id);
     if (!isActive(opp) || !chat.canSee(opp, g.chat) || !chat.canSee(user.id, g.chat)) fail('You can’t both see that chat any more.');
     const open = db.prepare(`SELECT * FROM games WHERE kind = ? AND status IN ('invited', 'active') AND ((p1 = ? AND p2 = ?) OR (p1 = ? AND p2 = ?))`).get(g.kind, user.id, opp, opp, user.id);
-    if (open) { publish(touch(g, { rematch_id: open.id })); return out(open); } // already playing again
+    if (open) { publish(touch(g, { rematch_id: open.id })); return out(open, user.id); } // already playing again
     const n = insert(user, { kind: g.kind, chatId: g.chat, opponent: opp, first: second(g), rematchOf: g.id });
-    const fresh = publish(n); // the new game first, so phones have it when the old one points to it
+    const fresh = publish(n, user.id); // the new game first, so phones have it when the old one points to it
     publish(touch(g, { rematch_id: n.id }));
     tellAbout(n, opp, `${user.name} wants a ${kindOf(n).name} rematch`, user.id);
     return fresh;
@@ -268,13 +301,13 @@ export function createGames({ db, now = Date.now, chat, nameOf, isActive, sendTo
   function view(userId, id) {
     const g = get(id);
     if (!g || !canWatch(userId, g)) fail('That game isn’t in any of your chats.');
-    return out(g);
+    return out(g, userId);
   }
 
   // Open games and recent results someone can see, for the app's start-up state and the games list
   function listFor(userId) {
     const rows = db.prepare(`SELECT * FROM games WHERE status IN ('invited', 'active') OR updated_at > ? ORDER BY updated_at DESC LIMIT 200`).all(now() - KEEP_ENDED_MS);
-    return rows.filter((g) => canWatch(userId, g)).slice(0, 80).map(out);
+    return rows.filter((g) => canWatch(userId, g)).slice(0, 80).map((g) => out(g, userId));
   }
 
   // 2.1.0 (TA-61): the games leaderboard for a chat. Every game finished there, all time: each person's
