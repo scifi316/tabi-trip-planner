@@ -2,6 +2,17 @@
   "about": "What's new in Tabi, newest first. Every release that changes package.json's version adds an entry here in the same pull request (test/changelog.test.mjs checks). Write changes for the people using the app, one short sentence each.",
   "releases": [
     {
+      "version": "2.5.0",
+      "date": "2026-12-23",
+      "tickets": [
+        "TA-76"
+      ],
+      "changes": [
+        "The trip admin can change the trip currency at any time, in Settings, even after expenses have been added.",
+        "Expenses keep the amount and currency they were paid in. Totals and balances switch to the new currency at a rate you check first."
+      ]
+    },
+    {
       "version": "2.4.0",
       "date": "2026-12-23",
       "tickets": [

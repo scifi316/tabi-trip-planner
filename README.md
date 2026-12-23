@@ -75,6 +75,7 @@ A private, self-hosted web app for a group of friends travelling together: a sha
 - [x] **Receipt and screenshot uploads**, compressed on the phone and stored with the expense.
 - [x] **Read receipt**: on-device OCR (Tesseract, Japanese and English) fills in the shop, date, total and line items. Then you tick who had what.
 - [x] Multiple currencies. Exchange rates are looked up automatically (ECB data via Frankfurter) and can be edited. With no connection, the expense form uses the rates saved on the phone.
+- [x] **Change the trip currency** at any time (Settings, admins). Expenses keep what was paid; totals and balances are converted at a rate the admin checks. Changing straight back restores the earlier rates, and expenses saved offline during a change are converted when they arrive.
 - [x] **Currency converter** (Money → Convert): the trip currency against your home currency (guessed from your phone), swap, quick amounts, a quick-reference table, sums like `1200+850`, and your own card or counter rate. Rates are saved on the phone, so it works offline.
 - [x] Balances: what each person owes you or is owed, the group totals, and the **fewest payments to settle up**. Record payments in one tap.
 - [x] Export expenses as CSV.

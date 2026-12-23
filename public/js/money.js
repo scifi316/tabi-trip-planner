@@ -21,7 +21,8 @@ export function fmt(minor, currency = base(), { sign = false } = {}) {
 }
 const toMinor = (major, currency) => Math.round(+String(major).replace(/[^\d.\-]/g, '') * 10 ** digits(currency));
 const toMajor = (minor, currency) => (minor / 10 ** digits(currency)).toFixed(digits(currency));
-const inBase = (minor, e) => Math.round(minor * e.rate * 10 ** (digits(base()) - digits(e.currency)));
+const inBaseExact = (minor, e) => minor * e.rate * 10 ** (digits(base()) - digits(e.currency));
+const inBase = (minor, e) => Math.round(inBaseExact(minor, e));
 
 // Split `total` across weights so the parts are whole numbers that add up exactly (largest remainder).
 export function allocate(total, weights) {
@@ -41,16 +42,22 @@ const visibleExpenses = () => [...state.expenses.values()].filter((e) => !e.dele
 export function ledger(expenses = visibleExpenses()) {
   const net = {};
   const owes = {};
-  const add = (a, b, v) => { (owes[a] ||= {})[b] = (owes[a]?.[b] || 0) + v; };
+  const netX = {}, owesX = {}; // the same sums, not rounded share by share
+  const add = (o, a, b, v) => { (o[a] ||= {})[b] = (o[a]?.[b] || 0) + v; };
   for (const e of expenses) {
     for (const s of e.shares) {
-      const v = inBase(s.amount, e);
-      net[e.paidBy] = (net[e.paidBy] || 0) + v;
-      net[s.userId] = (net[s.userId] || 0) - v;
-      if (s.userId !== e.paidBy) add(s.userId, e.paidBy, v);
+      const v = inBase(s.amount, e), x = inBaseExact(s.amount, e);
+      net[e.paidBy] = (net[e.paidBy] || 0) + v; netX[e.paidBy] = (netX[e.paidBy] || 0) + x;
+      net[s.userId] = (net[s.userId] || 0) - v; netX[s.userId] = (netX[s.userId] || 0) - x;
+      if (s.userId !== e.paidBy) { add(owes, s.userId, e.paidBy, v); add(owesX, s.userId, e.paidBy, x); }
     }
   }
-  const pair = (a, b) => (owes[a]?.[b] || 0) - (owes[b]?.[a] || 0); // >0: a owes b
+  // Even is even: if it cancels out before rounding, the odd cent left by rounding each share isn't a debt.
+  // Shows up when yen are turned into dollars by a change of trip currency (TA-76).
+  const even = (v, x) => (Math.round(x) === 0 && Math.abs(x) < 0.01 ? 0 : v);
+  for (const id of Object.keys(net)) net[id] = even(net[id], netX[id]);
+  const diff = (o, a, b) => (o[a]?.[b] || 0) - (o[b]?.[a] || 0);
+  const pair = (a, b) => even(diff(owes, a, b), diff(owesX, a, b)); // >0: a owes b
   return { net, pair };
 }
 
@@ -328,10 +335,65 @@ export function openPayment({ from, to, amount }) {
     const amt = toMinor(s.el.querySelector('[data-amt]').value, c);
     if (!(amt > 0)) return toast('Enter an amount.');
     op('expense.save', { expense: {
-      id: 'e' + uid().slice(1), kind: 'payment', title: 'Payment', amount: amt, currency: c, rate: 1, paidBy: from, date: today(),
+      id: 'e' + uid().slice(1), kind: 'payment', title: 'Payment', amount: amt, currency: c, rate: 1, base: c, paidBy: from, date: today(),
       visibility: s.el.querySelector('[data-private]').checked ? 'private' : 'group', splitMode: 'exact', shares: [{ userId: to, amount: amt }],
     } });
     toast('Payment recorded');
+    s.close();
+  };
+}
+
+// ---------- changing the trip currency (TA-76, admins) ----------
+export function openCurrencyChange() {
+  const from = base();
+  const list = (state.config.currencies || Object.keys(DIGITS)).filter((c) => c !== from);
+  const s = openSheet({
+    title: 'Change trip currency', sub: `Now ${from}. This changes it for everyone.`,
+    body: `
+      <label class="field"><span>New currency</span><select class="input" data-to>${list.map((c) => `<option>${c}</option>`).join('')}</select></label>
+      <label class="field"><span>Exchange rate</span><span class="rate-row">1 <span data-one></span> = <input class="input num" data-rate inputmode="decimal" autocomplete="off" style="width:130px"> <span data-other></span></span></label>
+      <p class="help" data-note aria-live="polite"></p>
+      <p class="hint" data-preview></p>
+      <p class="help">Expenses keep the amount and currency they were paid in. Totals and balances are converted at this rate. If something paid in the new currency has already been settled up, a small difference can show between those people.</p>`,
+    foot: `<button class="btn" data-close>Cancel</button><button class="btn primary" data-save>Change</button>`,
+  });
+  const $ = (q) => s.el.querySelector(q);
+  let to, flip = false, run = 0;
+  const typed = () => parseFloat($('[data-rate]').value.replace(/,/g, ''));
+  const rate = () => { const v = typed(); return v > 0 ? (flip ? 1 / v : v) : 0; }; // new currency for 1 of the old
+  const preview = () => {
+    const r = rate(), sample = 10 ** (digits(from) ? 2 : 4);
+    $('[data-save]').disabled = !r;
+    $('[data-preview]').textContent = r ? `${fmt(sample * 10 ** digits(from), from)} becomes ${fmt(Math.round(sample * r * 10 ** digits(to)), to)}.` : '';
+  };
+  const load = async () => {
+    to = $('[data-to]').value;
+    const n = ++run, input = $('[data-rate]');
+    input.value = ''; input.disabled = true; preview(); // which way round it goes isn't known yet
+    $('[data-save]').textContent = `Change to ${to}`;
+    $('[data-note]').textContent = 'Looking up today’s rate…';
+    const t = await getTable();
+    if (n !== run || s.closed) return;
+    const m = marketRate(t, from, to);
+    flip = m ? m < 1 : false; // the way round people say it: 1 USD = 155 JPY, not 1 JPY = 0.0064 USD
+    $('[data-one]').textContent = flip ? to : from; $('[data-other]').textContent = flip ? from : to;
+    input.disabled = false;
+    if (m) input.value = +(flip ? 1 / m : m).toPrecision(6);
+    $('[data-note]').textContent = m ? `${t.offline || t.stale ? 'Saved rate' : 'Rate'} from ${t.date}. You can change it.` : 'No rate found for this currency. Type it in.';
+    preview();
+  };
+  $('[data-to]').onchange = load;
+  $('[data-rate]').oninput = preview;
+  $('[data-one]').textContent = from;
+  $('[data-to]').value = list.includes(homeCurrency(from, list)) ? homeCurrency(from, list) : list[0];
+  load();
+  $('[data-save]').onclick = async (e) => {
+    if (!rate()) return toast('Enter the exchange rate.');
+    const b = e.currentTarget;
+    b.disabled = true;
+    const r = await op('trip.update', { currency: to, currencyFrom: from, currencyRate: rate() });
+    if (r.ok === false) { b.disabled = false; return toast(r.error); }
+    toast(`The trip is now in ${to}`);
     s.close();
   };
 }
@@ -348,6 +410,7 @@ export function openExpense(existing) {
     shares: [], items: [], attachments: [],
   };
   if (d.currency !== base() && !existing) d.rate = 0;
+  const formBase = base(); // the trip currency this form's rate is for: it can change while the form is open (TA-76)
   let participants = existing ? d.shares.map((s) => s.userId) : (d.groupId ? groupById(d.groupId).memberIds.slice() : state.users.map((u) => u.id));
   const exact = Object.fromEntries((existing?.shares || []).map((s) => [s.userId, s.amount]));
   const weights = Object.fromEntries((existing?.shares || []).map((s) => [s.userId, s.weight ?? 1]));
@@ -413,19 +476,19 @@ export function openExpense(existing) {
   // ----- currency & rate -----
   const loadRate = async () => {
     const row = $('[data-rate-row]');
-    row.hidden = d.currency === base();
+    row.hidden = d.currency === formBase;
     $('[data-cur]').textContent = d.currency;
-    if (d.currency === base()) { d.rate = 1; return; }
-    if (d.rate) { $('[data-rate]').value = d.rate; return; }
+    if (d.currency === formBase) { d.rate = 1; return; }
+    if (d.rate) { $('[data-rate]').value = +(+d.rate).toPrecision(6); return; } // shown short, kept exact
     $('[data-rate-note]').textContent = 'looking up…';
     try {
-      const r = await api(`/api/rate?from=${d.currency}&to=${base()}`);
+      const r = await api(`/api/rate?from=${d.currency}&to=${formBase}`);
       d.rate = r.rate;
       $('[data-rate]').value = r.rate;
       $('[data-rate-note]').textContent = r.date ? `${r.stale ? 'saved rate' : 'rate'} from ${r.date}` : '';
     } catch (e) {
       // Offline: fall back to the rates saved on this device by the converter
-      const t = savedTable(), r = marketRate(t, d.currency, base());
+      const t = savedTable(), r = marketRate(t, d.currency, formBase);
       if (r && !d.rate) { d.rate = +r.toPrecision(6); $('[data-rate]').value = d.rate; $('[data-rate-note]').textContent = `saved rate from ${t.date}`; }
       else $('[data-rate-note]').textContent = e.message;
     }
@@ -616,10 +679,10 @@ export function openExpense(existing) {
     if (pendingUploads) return toast('Wait for the photos to finish uploading.');
     const r = computeShares();
     if (r.error) { const er = $('[data-err]'); er.hidden = false; er.textContent = r.error; er.scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
-    if (d.currency !== base() && !(d.rate > 0)) return toast(`Enter the ${d.currency} to ${base()} exchange rate.`);
+    if (d.currency !== formBase && !(d.rate > 0)) return toast(`Enter the ${d.currency} to ${formBase} exchange rate.`);
     const title = $('[data-title]').value.trim();
     op('expense.save', { expense: {
-      ...d, title: title || CATS[d.category]?.label || 'Expense', amount: amountMinor(), date: $('[data-date]').value || null,
+      ...d, base: formBase, title: title || CATS[d.category]?.label || 'Expense', amount: amountMinor(), date: $('[data-date]').value || null,
       visibility: $('[data-private]').checked ? 'private' : 'group', notes: $('[data-notes]').value.trim() || null,
       placeId: $('[data-place]').value || null, groupId: s.el.querySelector('[data-group]')?.value || null,
       shares: r.shares, items: d.splitMode === 'items' ? items.filter((i) => i.name || i.amount) : [],
