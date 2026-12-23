@@ -292,7 +292,7 @@ export function wsSend(obj) {
 // The server's game replaces ours. A move of mine still in the outbox stays on the board as "sending",
 // as long as it's still the next move; if the game moved on, the server will refuse it and say why.
 function gameIncoming(g) {
-  const queued = state.outbox.find((o) => o.op === 'game.move' && o.data.id === g.id && o.data.seq === g.moves.length);
+  const queued = state.outbox.find((o) => o.op === 'game.move' && o.data.id === g.id && (o.data.seq === g.moves.length || o.data.move?.f)); // Battleship's ships (f) can land after the other player's
   state.games.set(g.id, queued && g.status === 'active' ? { ...g, pending: { m: queued.data.move, by: state.me?.id, clientId: queued.data.clientId } } : g);
   emit('games', { id: g.id });
   persistSoon();
@@ -426,7 +426,7 @@ function applyLocal(name, d) {
     }
     case 'game.move': { // my move shows straight away, marked as sending
       const g = state.games.get(d.id);
-      if (!g || g.status !== 'active' || g.moves.length !== d.seq) return;
+      if (!g || g.status !== 'active' || (g.moves.length !== d.seq && !d.move?.f)) return;
       state.games.set(g.id, { ...g, pending: { m: d.move, by: meId, clientId: d.clientId } });
       emit('games', { id: g.id, local: true });
       persistSoon();

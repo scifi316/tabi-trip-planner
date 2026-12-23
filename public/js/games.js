@@ -1,4 +1,4 @@
-// Games (1.9): Connect 4 and pool, played inside a chat. Each game has a card in the chat it started in,
+// Games (1.9): Connect 4, pool, mini golf (2.0) and Battleship (2.6), played inside a chat. Each game has a card in the chat it started in,
 // a list of games per chat (challenge someone, your turn, live games to watch, recent results), and a
 // board. Moves go through the outbox like chat messages, show straight away as "sending", and the server
 // checks them with the same rules modules (games/connect4.js, games/pool.js). Anyone in the chat can
@@ -10,10 +10,12 @@ import * as pool from './games/pool.js';
 import { createPoolView, miniTable, groupName } from './poolview.js';
 import * as golf from './games/golf.js';
 import { createGolfView, miniCourse, BALL_COLOURS } from './golfview.js';
+import * as bs from './games/battleship.js';
+import * as bsv from './battleshipview.js';
 import { openTemari, boardHtml as temariBoard } from './temariview.js';
 
-const NAMES = { c4: 'Connect 4', pool: 'Pool', golf: 'Mini golf' };
-const PLAY_WITH = { c4: 'Connect 4', pool: 'pool', golf: 'mini golf' }; // “Who do you want to play … with?”
+const NAMES = { c4: 'Connect 4', pool: 'Pool', golf: 'Mini golf', bs: 'Battleship' };
+const PLAY_WITH = { c4: 'Connect 4', pool: 'pool', golf: 'mini golf', bs: 'Battleship' }; // “Who do you want to play … with?”
 const meId = () => state.me?.id;
 const first = (id) => (userById(id)?.name || 'Someone').split(' ')[0];
 const who = (id) => (id === meId() ? 'You' : first(id));
@@ -25,13 +27,26 @@ const pairing = (g) => (isPlayer(g) ? `You vs ${first(other(g, meId()))}` : `${f
 // The rules' player 1 is whoever moves first in this game; player 2 the other
 const playerId = (g, no) => (no === 1 ? g.first : second(g));
 const playerNo = (g, id) => (id === g.first ? 1 : isPlayer(g, id) ? 2 : 0);
-const toMove = (g) => (g.kind === 'pool' ? playerId(g, poolNow(g).next) : g.kind === 'golf' ? playerId(g, golfNow(g).next) : g.moves.length % 2 === 0 ? g.first : second(g));
+const toMove = (g) => (g.kind === 'pool' ? playerId(g, poolNow(g).next) : g.kind === 'golf' ? playerId(g, golfNow(g).next) : g.kind === 'bs' ? bsToMove(g) : g.moves.length % 2 === 0 ? g.first : second(g));
 const newId = () => Math.random().toString(36).slice(2) + Date.now().toString(36);
 const isDm = (id) => /^dm:/.test(id || '');
 const chatName = (id) => (id === 'trip' ? 'Everyone' : isDm(id) ? 'your messages' : state.chats.find((c) => c.id === id)?.name || 'a subgroup');
 // Who can watch, for the games list and the picker
 const watchLine = (id) => (isDm(id) ? 'Just the two of you.' : `In ${chatName(id)}. Anyone in this chat can watch.`);
 export const gameName = (g) => NAMES[g?.kind] || 'Game';
+
+// Battleship (2.6): the game as this phone may see it. Ships I've just placed count straight away; a shot
+// that's still sending doesn't, as only the server knows what it hit.
+export function bsNow(g) {
+  const s = bs.replay(g.moves.map((m) => m.m)), no = playerNo(g, meId());
+  return g.pending?.m.f && no && !s.fleets[no - 1] ? bs.play(s, g.pending.m, no) : s;
+}
+// While ships are being placed: me if mine aren't yet, else whoever we're waiting for
+function bsToMove(g) {
+  const s = bsNow(g), me = playerNo(g, meId());
+  if (!bs.placing(s)) return playerId(g, s.next);
+  return me && !s.fleets[me - 1] ? meId() : playerId(g, s.fleets[0] ? 2 : 1);
+}
 
 // Pool: the table as it stands (the server's result for the newest shot), my unsent shot included
 const poolCache = new Map();
@@ -75,10 +90,18 @@ export function statusText(g) {
   if (g.status === 'declined') return p1 === meId() ? `${first(p2)} said no this time` : 'Not played';
   if (g.status === 'cancelled') return 'Challenge taken back';
   if (g.status === 'active') {
-    if (g.pending) return g.kind === 'pool' ? 'Sending your shot…' : g.kind === 'golf' ? 'Sending your putt…' : 'Sending your move…';
+    if (g.pending) return g.kind === 'pool' ? 'Sending your shot…' : g.kind === 'golf' ? 'Sending your putt…' : g.kind === 'bs' ? (g.pending.m.f ? 'Sending your ships…' : 'Sending your shot…') : 'Sending your move…';
     const t = toMove(g);
     if (g.kind === 'pool' && t === meId() && poolNow(g).hand) return 'Your turn: ball in hand';
     if (g.kind === 'golf') { const gs = golfNow(g), h = `hole ${gs.hole + 1} of ${gs.course.length}`; return t === meId() ? `Your putt, ${h}` : `${first(t)}’s putt, ${h}`; }
+    if (g.kind === 'bs') {
+      const s = bsNow(g), l = s.last;
+      if (bs.placing(s)) return t === meId() ? 'Place your ships' : !isPlayer(g) && !s.fleets[0] && !s.fleets[1] ? 'Both are placing their ships' : `Waiting for ${first(t)} to place ships`;
+      if (l?.r) { // a hit: the same player shoots again
+        const what = l.k === undefined ? 'hit' : `sank the ${bsv.shipName(l.k)}`;
+        return t === meId() ? `You ${what}! Shoot again` : `${first(t)} ${what} and shoots again`;
+      }
+    }
     return t === meId() ? 'Your turn' : `${first(t)}’s turn`;
   }
   if (g.kind === 'golf' && g.result !== 'resign') { // the scores
@@ -105,6 +128,7 @@ const tone = (g) => (myTurn(g) || (g.status === 'invited' && g.players[1] === me
 function boardHtml(g, { mini = false, drop = -1 } = {}) {
   if (g.kind === 'pool') return miniTable(poolNow(g)); // the full table is a canvas (poolview.js)
   if (g.kind === 'golf') return miniCourse(golfNow(g)); // and the course (golfview.js)
+  if (g.kind === 'bs') return bsv.miniSea(bsNow(g), isPlayer(g) ? 3 - playerNo(g, meId()) : 1); // my shots, or the first player's sea
   const s = boardOf(g);
   const win = new Set(s.line);
   const can = !mini && myTurn(g) && !c4.over(s);
@@ -141,6 +165,11 @@ function playerHtml(g, id) {
     const tag = won ? `Won with ${golf.total(s, no)}` : g.status === 'over' ? `${golf.total(s, no)} in all` : s.done[no - 1] ? (s.strokes[no - 1][s.hole] >= golf.limitOf(golf.holeOf(s)) && s.last?.picked && s.last.p === no ? 'Picked up' : 'Holed out') : `${k ? `${k} on this hole · ` : ''}${golf.total(s, no)} in all`;
     return `<div class="g-player${turn ? ' turn' : ''}${won ? ' won' : ''}"><span class="golf-chip" style="--c:${BALL_COLOURS[no - 1]}"></span>${avatar(u)}<span class="g-who"><b>${esc(who(id))}</b><span class="g-tag">${tag}</span></span></div>`;
   }
+  if (g.kind === 'bs') {
+    const s = bsNow(g), no = playerNo(g, id), n = bs.afloat(s, no);
+    const tag = won ? 'Won' : g.status === 'active' && bs.placing(s) ? (s.fleets[no - 1] ? 'Ready' : 'Placing ships') : `${n} ship${n === 1 ? '' : 's'} left`;
+    return `<div class="g-player${turn ? ' turn' : ''}${won ? ' won' : ''}">${avatar(u)}<span class="g-who"><b>${esc(who(id))}</b><span class="g-tag">${tag}</span></span></div>`;
+  }
   return `<div class="g-player${turn ? ' turn' : ''}${won ? ' won' : ''}"><span class="disc ${pieceOf(g, id)}"></span>${avatar(u)}<span class="g-who"><b>${esc(who(id))}</b>${turn ? '<span class="g-tag">To play</span>' : won ? '<span class="g-tag">Won</span>' : ''}</span></div>`;
 }
 
@@ -161,7 +190,7 @@ function actionsHtml(g) {
 }
 
 // ---------- the game sheet ----------
-let sheet = null, sheetId = null, shownMoves = -1, poolView = null, golfView = null;
+let sheet = null, sheetId = null, shownMoves = -1, poolView = null, golfView = null, bsBoard = null;
 export function openGame(id) {
   const g = state.games.get(+id);
   if (!g) { // older than the list the app keeps: ask for it
@@ -170,7 +199,7 @@ export function openGame(id) {
   }
   if (sheet && !sheet.closed) sheet.close();
   sheetId = g.id; shownMoves = -1;
-  sheet = openSheet({ className: `game-sheet${g.kind === 'pool' ? ' pool' : g.kind === 'golf' ? ' golf' : ''}`, onClose: () => { stopAim(); poolView?.destroy(); poolView = null; golfView?.destroy(); golfView = null; sheet = null; sheetId = null; syncView(); } });
+  sheet = openSheet({ className: `game-sheet${g.kind === 'pool' ? ' pool' : g.kind === 'golf' ? ' golf' : g.kind === 'bs' ? ' bs' : ''}`, onClose: () => { stopAim(); poolView?.destroy(); poolView = null; golfView?.destroy(); golfView = null; bsBoard = null; sheet = null; sheetId = null; syncView(); } });
   sheet.body.addEventListener('click', onSheetClick);
   sheet.body.addEventListener('keydown', onBoardKey);
   renderSheet();
@@ -222,6 +251,52 @@ function renderGolf(g) {
   sheet.body.querySelector('.game-side').innerHTML = sideHtml(g);
   sheet.body.querySelector('.golf-score').innerHTML = g.status === 'invited' ? '' : scorecardHtml(g); // under the course, so the course comes first on a phone
   golfView.update(g, { me: playerNo(g, meId()), myTurn: myTurn(g) });
+}
+
+// Battleship: my ships before I've said I'm ready (kept while the app is open, so closing the game doesn't
+// lose them), the square I'm aiming at, and the board around them. A redraw waits while a ship is being dragged.
+const bsDrafts = new Map();
+const draftOf = (g) => { if (!bsDrafts.has(g.id)) bsDrafts.set(g.id, bs.randomFleet()); return bsDrafts.get(g.id); };
+function renderBattle(g) {
+  const watching = !isPlayer(g), s = bsNow(g), me = playerNo(g, meId());
+  sheet.setHead(`<div class="grow"><h2>${esc(gameName(g))}</h2><div class="sub">${esc(first(g.players[0]))} and ${esc(first(g.players[1]))}, in ${esc(chatName(g.chat))}${watching ? ' · watching' : ''}</div></div>`);
+  if (!bsBoard) {
+    sheet.body.innerHTML = '<div class="game-wrap bs"><div class="game-side"></div><div class="game-board bs-board"></div></div>';
+    const el = sheet.body.querySelector('.bs-board');
+    bsBoard = { el, aim: -1, drag: bsv.wirePlacing(el, { get: () => bsDrafts.get(sheetId), set: (f) => { bsDrafts.set(sheetId, f); renderSheet(); } }) };
+  }
+  const { el } = bsBoard;
+  sheet.body.querySelector('.game-side').innerHTML = sideHtml(g);
+  if (bsBoard.drag.busy() && !s.fleets[me - 1] && g.status === 'active') return;
+  if (me && bsBoard.aim in s.shots[me - 1]) bsBoard.aim = -1;
+  el.hidden = g.status !== 'active' && g.status !== 'over';
+  const key = ['ship', 'cell'].map((k) => (document.activeElement?.dataset?.[k] && el.contains(document.activeElement) ? `[data-${k}="${document.activeElement.dataset[k]}"]` : '')).join('');
+  el.innerHTML = bsv.boardHtml({ s, me, nameOf: (no) => first(playerId(g, no)), live: g.status === 'active', myTurn: myTurn(g), aim: bsBoard.aim, pending: g.pending?.m, draft: me && g.status === 'active' && !s.fleets[me - 1] ? draftOf(g) : null });
+  if (key) el.querySelector(key)?.focus({ preventScroll: true });
+}
+function onBattleClick(e, g) {
+  const s = bsNow(g), sq = e.target.closest('[data-cell]'), ship = e.target.closest('[data-ship]');
+  const send = (m) => op('game.move', { id: g.id, seq: g.moves.length, move: m, clientId: newId() });
+  if (!myTurn(g)) return;
+  if (ship) { if (!bsBoard.drag.dragged()) { bsDrafts.set(g.id, bsv.turnShip(draftOf(g), +ship.dataset.ship)); renderSheet(); } return; }
+  if (e.target.closest('[data-shuffle]')) { bsDrafts.set(g.id, bs.randomFleet()); return renderSheet(); }
+  if (e.target.closest('[data-ready]')) return send({ f: draftOf(g) });
+  const c = sq ? +sq.dataset.cell : e.target.closest('[data-fire]') ? bsBoard.aim : -1;
+  if (c < 0 || c in s.shots[playerNo(g, meId()) - 1]) return;
+  if (sq && c !== bsBoard.aim) { bsBoard.aim = c; return renderSheet(); } // the first tap aims, a second on the same square fires
+  bsBoard.aim = -1;
+  send({ c });
+}
+function onBattleKey(e, g) {
+  const by = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+  const sq = e.target.closest?.('[data-cell]'), ship = e.target.closest?.('[data-ship]');
+  if (!by || !(sq || ship)) return;
+  e.preventDefault();
+  if (ship) { bsDrafts.set(g.id, bsv.moveShip(draftOf(g), +ship.dataset.ship, ...by)); return renderSheet(); }
+  const x = (+sq.dataset.cell % bs.SIZE) + by[0], y = Math.floor(+sq.dataset.cell / bs.SIZE) + by[1];
+  if (x < 0 || y < 0 || x >= bs.SIZE || y >= bs.SIZE) return;
+  const to = sheet.body.querySelector(`[data-cell="${y * bs.SIZE + x}"]`);
+  sq.tabIndex = -1; to.tabIndex = 0; to.focus({ preventScroll: true });
 }
 
 // Pool keeps its canvas between updates (a shot may be playing back); only the words around it change
@@ -300,6 +375,7 @@ function renderSheet() {
   if (!sheet || !g) return;
   if (g.kind === 'pool') return renderPool(g);
   if (g.kind === 'golf') return renderGolf(g);
+  if (g.kind === 'bs') return renderBattle(g);
   const n = g.moves.length + (g.pending ? 1 : 0);
   const s = boardOf(g);
   const drop = shownMoves >= 0 && n === shownMoves + 1 ? s.last : -1; // animate only the newest piece, not a whole resync
@@ -319,6 +395,8 @@ function move(col) {
   op('game.move', { id: g.id, seq: g.moves.length, move: col, clientId: newId() });
 }
 function onBoardKey(e) {
+  const g = state.games.get(sheetId);
+  if (g?.kind === 'bs') return onBattleKey(e, g);
   const b = e.target.closest?.('.c4-col');
   if (!b || !['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
   const cols = [...sheet.body.querySelectorAll('.c4-col')];
@@ -329,6 +407,7 @@ function onBoardKey(e) {
 async function onSheetClick(e) {
   const g = state.games.get(sheetId);
   if (!g) return;
+  if (g.kind === 'bs' && e.target.closest('.bs-board')) return onBattleClick(e, g);
   const col = e.target.closest('[data-col]');
   if (col && !col.disabled) return move(+col.dataset.col);
   if (e.target.closest('[data-accept]')) return run('game.accept', g);
@@ -600,6 +679,7 @@ function renderPicker() {
       <button class="g-tile" data-kind="c4" ${others.length ? '' : 'disabled'}><span class="g-tile-art c4" aria-hidden="true"><i></i><i></i><i></i><i></i></span><b>Connect 4</b><span>Two players</span></button>
       <button class="g-tile" data-kind="pool" ${others.length ? '' : 'disabled'}><span class="g-tile-art pool" aria-hidden="true"><i></i></span><b>Pool</b><span>Two players</span></button>
       <button class="g-tile" data-kind="golf"><span class="g-tile-art golf" aria-hidden="true"><i></i></span><b>Mini golf</b><span>${others.length ? 'Two players, or on your own' : 'On your own'}</span></button>
+      <button class="g-tile" data-kind="bs" ${others.length ? '' : 'disabled'}><span class="g-tile-art bs" aria-hidden="true"><i></i></span><b>Battleship</b><span>Two players</span></button>
       <button class="g-tile" data-temari><span class="g-tile-art temari" aria-hidden="true"></span><b>Temari</b><span>${best ? `Your best ${best.toLocaleString('en-US')}` : 'On your own'}</span></button>
     </div>
     ${others.length ? '' : '<p class="help">Two-player games need someone else in this chat.</p>'}

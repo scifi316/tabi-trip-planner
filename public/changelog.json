@@ -2,6 +2,17 @@
   "about": "What's new in Tabi, newest first. Every release that changes package.json's version adds an entry here in the same pull request (test/changelog.test.mjs checks). Write changes for the people using the app, one short sentence each.",
   "releases": [
     {
+      "version": "2.6.0",
+      "date": "2026-12-23",
+      "tickets": [
+        "TA-77"
+      ],
+      "changes": [
+        "New game: Battleship, for two. Place your ships, then take turns firing. A hit means another shot, and the first to sink all five wins.",
+        "Start one from the games button in a chat, or from a friend's card. Anyone in the chat can watch the shots, but nobody sees your ships until the game is over."
+      ]
+    },
+    {
       "version": "2.5.0",
       "date": "2026-12-23",
       "tickets": [
