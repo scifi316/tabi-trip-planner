@@ -10,7 +10,7 @@ import { resolveLink, extractUrls, myMapsId, fetchMyMapsKml, photonAddress, phot
 import os from 'node:os';
 import { createAuth, parseCookies } from './auth.js';
 import { devPush, devRecent, devSubscribe, startedAt } from './devlog.js';
-import { cleanExpense, CURRENCIES } from './money.js';
+import { cleanExpense, CURRENCIES, rateAfterSwitch, rateFromBase } from './money.js';
 import { createNotifier, prefsOf, cleanPrefs, NOTIFY_KINDS } from './notify.js';
 import { createMeetups } from './meetups.js';
 import { readiness, summary as readySummary, cleanReport } from './ready.js';
@@ -2005,6 +2005,9 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
       // ---- money ----
       case 'expense.save': {
         const e = cleanExpense(d.expense || {}, { userIds: userIdSet() });
+        const rate = rateFromBase(e, d.expense.base, getTrip().currency, getSetting('currencyLog', [])); // TA-76
+        if (!(rate > 0)) fail('The trip currency has changed. Add this expense again.');
+        e.rate = rate;
         const existing = getExpense(e.id);
         if (existing && !canSeeExpense(user, existing)) fail('You can’t edit that expense.');
         if (db.prepare('SELECT 1 FROM expenses WHERE id = ? AND deleted_at IS NOT NULL').get(e.id)) fail('That expense was deleted.');
@@ -2326,8 +2329,23 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
         if ('photoReminder' in d) { if (!(d.photoReminder === 'off' || /^([01]\d|2[0-3]):[0-5]\d$/.test(d.photoReminder))) fail('Pick a time for the photo reminder, or off.'); t.photoReminder = d.photoReminder; }
         if ('currency' in d && d.currency !== t.currency) {
           if (!(d.currency in CURRENCIES)) fail('Unsupported currency');
-          if (db.prepare('SELECT 1 FROM expenses WHERE deleted_at IS NULL LIMIT 1').get()) fail('The trip currency can’t change once expenses have been added.');
+          if (d.currencyFrom && d.currencyFrom !== t.currency) fail('Someone else just changed the trip currency. Have another look.');
+          // Every expense is converted, cleared ones too: they can be brought back (TA-76)
+          const rows = db.prepare('SELECT id, currency, rate, updated_at AS updatedAt FROM expenses').all();
+          const rate = +d.currencyRate || (rows.length ? 0 : 1); // nothing to convert: no rate needed
+          if (!(rate > 0 && Number.isFinite(rate))) fail(`Enter the exchange rate from ${t.currency} to ${d.currency}.`);
+          const log = getSetting('currencyLog', []), last = log.at(-1), from = t.currency;
+          const set = db.prepare('UPDATE expenses SET rate = ? WHERE id = ?');
           t.currency = d.currency;
+          tx(() => {
+            for (const e of rows) set.run(rateAfterSwitch(e, { from, to: t.currency, rate, last }), e.id);
+            if (last) delete last.rates;
+            log.push({ from, to: t.currency, rate, at: now(), rates: Object.fromEntries(rows.map((e) => [e.id, e.rate])) });
+            setSetting('currencyLog', log);
+            setSetting('trip', t);
+          });
+          logActivity(user.id, `${user.name} changed the trip currency from ${from} to ${t.currency}`);
+          for (const e of db.prepare('SELECT id FROM expenses WHERE deleted_at IS NULL').all()) broadcastExpense(e.id);
         }
         setSetting('trip', t);
         for (const c of clients) sendTo(c, { t: 'trip', trip: tripForClient(c.user) });

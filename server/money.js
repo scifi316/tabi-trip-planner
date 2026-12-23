@@ -55,3 +55,23 @@ export function cleanExpense(d, { userIds, now = Date.now() }) {
     attachmentIds: (Array.isArray(d.attachmentIds) ? d.attachmentIds : []).map(String).filter((x) => /^[\w-]{6,64}$/.test(x)).slice(0, 20),
   };
 }
+
+// ---------- changing the trip currency (TA-76) ----------
+// An expense keeps the amount and currency it was paid in; only its rate into the trip currency changes.
+// `log` is every change so far, oldest first: { from, to, rate (new per 1 old), at, rates }. `rates` is what each
+// expense had before the latest change, so changing straight back restores the exact rates.
+export function rateAfterSwitch(e, { from, to, rate, last }) {
+  if (e.currency === to) return 1;
+  if (last?.from === to && last.to === from && last.rates?.[e.id] > 0 && e.updatedAt <= last.at) return last.rates[e.id];
+  return e.rate * rate;
+}
+// The rate for an expense saved against `base`, an earlier trip currency (a phone that was offline during the
+// change, or a form left open). null: there's no way to tell.
+export function rateFromBase(e, base, current, log) {
+  if (!base || base === current) return e.rate;
+  if (e.currency === current) return 1;
+  const i = log.map((x) => x.from).lastIndexOf(base);
+  if (i < 0) return null;
+  const f = log.slice(i).reduce((a, x) => a * x.rate, 1);
+  return f > 0 && Number.isFinite(f) ? e.rate * f : null;
+}

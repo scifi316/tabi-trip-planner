@@ -182,8 +182,8 @@ export function render() {
         ${admin ? `<input class="input num" type="number" min="0" max="50" data-trip="autoConfirm" value="${tr.autoConfirm || 0}" style="width:76px">` : `<b class="num">${tr.autoConfirm || 'Off'}</b>`}</div>
       <div class="row"><div class="grow"><div class="label">Picture a day reminder</div><div class="help">If a day has no photo yet, everyone gets a nudge at this time (trip time zone).${state.photos?.list?.length ? ` ${state.photos.list.length} photos so far${admin ? `, ${Math.max(1, Math.round((state.photos.bytes || 0) / 1048576))} MB of ${Math.round((state.photos.limit || 0) / 1048576)} MB used` : ''}.` : ''}</div></div>
         ${admin ? `<select class="input" data-trip="photoReminder" style="width:96px">${['off', '17:00', '18:00', '19:00', '20:00', '21:00'].map((v) => `<option value="${v}" ${v === (tr.photoReminder || '19:00') ? 'selected' : ''}>${v === 'off' ? 'Off' : v}</option>`).join('')}</select>` : `<b class="num">${esc(tr.photoReminder === 'off' ? 'Off' : tr.photoReminder || '19:00')}</b>`}</div>
-      <div class="row"><div class="grow"><div class="label">Trip currency</div><div class="help">Balances are added up in this currency. It’s fixed once expenses exist.</div></div>
-        ${admin && !state.expenses.size ? `<select class="input" data-trip="currency" style="width:96px">${(state.config.currencies || ['JPY']).map((c) => `<option ${c === tr.currency ? 'selected' : ''}>${c}</option>`).join('')}</select>` : `<b>${esc(tr.currency || 'JPY')}</b>`}</div>
+      <div class="row"><div class="grow"><div class="label">Trip currency</div><div class="help">Balances are added up in this currency.${admin ? ' Expenses keep what was paid.' : ' A trip admin can change it.'}</div></div>
+        ${admin ? `<button class="btn small" data-currency-change aria-label="Change the trip currency, now ${esc(tr.currency || 'JPY')}">${esc(tr.currency || 'JPY')} ${icon('swap', 'small')}</button>` : `<b>${esc(tr.currency || 'JPY')}</b>`}</div>
     </div></section>
 
     <section class="section"><h2>Group</h2><div class="card">
@@ -319,6 +319,7 @@ function bind(el) {
     const r = await op('trip.update', { [i.dataset.trip]: i.value });
     if (r.ok === false) toast(r.error); else toast('Trip updated');
   });
+  el.querySelector('[data-currency-change]')?.addEventListener('click', async () => (await import('./money.js')).openCurrencyChange()); // TA-76
   el.querySelectorAll('[data-veto]').forEach((b) => b.onclick = () => op('trip.update', { vetoRule: b.dataset.veto }));
   el.querySelector('[data-newcode]')?.addEventListener('click', async () => { await op('trip.newCode'); toast('New invite link made. The old one no longer works.'); });
   el.querySelectorAll('[data-copy]').forEach((b) => b.onclick = () => copy(b.dataset.copy));
