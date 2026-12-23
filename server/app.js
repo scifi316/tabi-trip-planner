@@ -5,6 +5,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
 import { WebSocketServer } from 'ws';
+import { KINDS as NEARBY_KINDS, RADII as NEARBY_RADII, LIMIT as NEARBY_LIMIT, ROUND_M, roundSpot } from '../public/js/nearby-kinds.js';
 import { resolveLink, extractUrls, myMapsId, fetchMyMapsKml, photonAddress, photonAddressJa, geocode } from './links.js';
 import os from 'node:os';
 import { createAuth, parseCookies } from './auth.js';
@@ -594,6 +595,35 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
     return results;
   }
 
+  // What's around a spot (TA-75): the closest named places of one kind. If the search service can't be reached,
+  // an older saved answer for the same spot is used: temples don't move.
+  async function nearby(lat, lng, radius, kind, lang) {
+    const path = `/reverse?lang=${lang}&lat=${lat.toFixed(3)}&lon=${lng.toFixed(3)}&radius=${(radius + ROUND_M) / 1000}&limit=${NEARBY_LIMIT}${kind.tags.map((t) => `&osm_tag=${t}`).join('')}`;
+    const key = 'near:' + path;
+    const hit = cache.get(key);
+    if (hit) return hit;
+    try {
+      const r = await fetch('https://photon.komoot.io' + path, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(8000) });
+      if (!r.ok) throw new Error('Search service returned ' + r.status);
+      const all = (await r.json()).features || [];
+      const seen = new Set();
+      const results = all.filter((f) => f.properties?.name).map((f) => ({
+        name: f.properties.name, lat: f.geometry.coordinates[1], lng: f.geometry.coordinates[0], address: photonAddress(f.properties),
+        kind: f.properties.osm_value === 'yes' ? f.properties.osm_key : f.properties.osm_value,
+      })).filter((x) => { // the same place can be on the map twice, as a point and as a building
+        const k = `${x.name}|${x.lat.toFixed(3)}|${x.lng.toFixed(3)}`;
+        return !seen.has(k) && seen.add(k);
+      });
+      const out = { results, more: all.length >= NEARBY_LIMIT };
+      cache.set(key, out);
+      return out;
+    } catch (e) {
+      const old = cache.get(key, 365 * 864e5);
+      if (old) return old;
+      throw e;
+    }
+  }
+
   function toKml(places) {
     const esc = (s) => String(s ?? '').replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
     const groups = {};
@@ -992,6 +1022,16 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
         } catch (e) {
           return send(res, 502, { error: 'Search is unavailable right now. Paste a map link instead.', detail: e.message });
         }
+      }
+
+      // Places of interest around someone (TA-75). The spot is rounded, and whose it is isn't sent or logged.
+      if (p === '/api/nearby' && req.method === 'GET') {
+        const lat = parseFloat(url.searchParams.get('lat')), lng = parseFloat(url.searchParams.get('lng'));
+        const radius = +url.searchParams.get('radius'), kind = NEARBY_KINDS.find((k) => k.id === url.searchParams.get('kind'));
+        if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return send(res, 400, { error: 'Bad location' });
+        if (!kind || !NEARBY_RADII.includes(radius)) return send(res, 400, { error: 'Pick a kind of place and a distance.' });
+        try { return send(res, 200, await nearby(roundSpot(lat), roundSpot(lng), radius, kind, url.searchParams.get('lang') === 'ja' ? 'default' : 'en')); }
+        catch { return send(res, 502, { error: 'Couldn’t look up places right now. Try again in a minute.' }); }
       }
 
       // An address (or a map link) to a spot on the map, for stays. Japanese addresses with building

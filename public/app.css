@@ -836,6 +836,18 @@ label.btn { cursor: pointer; }
 .rc-banner .help { font-size: 13px; margin-top: 2px; }
 .btn-pair { display: flex; gap: 6px; flex: none; }
 
+/* ---------- places nearby (TA-75) ---------- */
+.nearby-who { display: inline-flex; align-items: center; gap: 6px; }
+.nearby-who .avatar { width: 20px; height: 20px; font-size: 9px; }
+.nearby-sheet .seg { margin-bottom: 12px; }
+.nearby-sheet .result { padding-inline: 12px; }
+.nearby-sheet .result-name, .nearby-sheet .result-sub { display: block; }
+.nearby-sheet .result .num { flex: none; }
+.sheet.peek.nearby-sheet { max-height: max(52dvh, 410px); }
+.near-marker { width: 30px; height: 30px; padding: 0; border: 0; background: none; cursor: pointer; display: grid; place-items: center; z-index: 1; }
+.near-marker::before { content: ""; width: 14px; height: 14px; border-radius: 50%; background: var(--accent); border: 2.5px solid #fff; box-shadow: 0 1px 5px rgba(0, 0, 0, .4); }
+@media (max-height: 500px) { .sheet.peek.nearby-sheet { max-height: calc(100dvh - var(--safe-t) - var(--safe-b) - 62px); } }
+
 /* ---------- emoji reactions ---------- */
 /* TA-9: the two buttons sit side by side when both labels fit, and each takes its own row when they don't, so
    "Show everyone on the map" is never cut off. A label wraps only if it won't fit a whole row (very large text). */

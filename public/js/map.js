@@ -98,7 +98,7 @@ export function initMap() {
   });
   map.touchZoomRotate.disableRotation();
   map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-left');
-  map.on('style.load', () => { dressStyle(map, { dark: document.documentElement.dataset.theme === 'dark' }); applyLabelLanguage(); drawAccuracy(); ensurePlaceSource(); syncSoon(); });
+  map.on('style.load', () => { dressStyle(map, { dark: document.documentElement.dataset.theme === 'dark' }); applyLabelLanguage(); drawAccuracy(); drawNearbyArea(); ensurePlaceSource(); syncSoon(); });
   // Keep cluster markers in step with the map: during moves (throttled), when it settles, and when
   // the clustered source finishes updating.
   map.on('render', () => { if (performance.now() - lastSync > 90) syncClusters(); });
@@ -126,6 +126,7 @@ export function initMap() {
   setupControls();
   initLeaveCard(); // on a travel day: when to leave for the next flight or train
   initMeetCard();  // a meet-up I'm in: where, when, who's coming (TA-38)
+  on('nearby', showNearby); // TA-75
   on('meetups', renderMeetups);
   on('trip', renderMeetups);
   on('focus-meetup', (id) => {
@@ -287,6 +288,43 @@ function renderMeetups() {
     mk.el.innerHTML = `<span class="meet-pin">${icon('flag')}</span><span class="label"><b class="num">${esc(t)}</b> ${esc(m.name)}</span>`;
   }
   for (const [id, mk] of meetMarkers) if (!seen.has(id)) { mk.marker.remove(); meetMarkers.delete(id); }
+}
+
+// ---------- places nearby (TA-75): the circle searched, and a dot for each place found ----------
+let near = null;
+let nearMarkers = [];
+function showNearby(n) {
+  near = n;
+  nearMarkers.forEach((m) => m.remove());
+  nearMarkers = (n?.items || []).filter((r) => !r.dup).map((r) => { // ones already in the trip have their own pin
+    const el = document.createElement('button');
+    el.className = 'near-marker';
+    el.setAttribute('aria-label', `${r.name}, not in the trip yet`);
+    el.title = r.name;
+    el.addEventListener('click', (e) => { e.stopPropagation(); n.open(r); });
+    return new maplibregl.Marker({ element: el }).setLngLat([r.lng, r.lat]).addTo(map);
+  });
+  drawNearbyArea();
+  if (!n?.fit) return;
+  const b = new maplibregl.LngLatBounds();
+  circlePolygon(n.spot.lng, n.spot.lat, n.radius).forEach((p) => b.extend(p));
+  fitTo(b, { maxZoom: 17, duration: 700 });
+}
+function drawNearbyArea() {
+  const src = map.getSource('near-area');
+  if (!src && !near) return;
+  const data = { type: 'FeatureCollection', features: near ? [{ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [circlePolygon(near.spot.lng, near.spot.lat, near.radius)] } }] : [] };
+  const color = cssColor(near?.color, '#1A73E8');
+  if (src) src.setData(data);
+  else {
+    try {
+      map.addSource('near-area', { type: 'geojson', data });
+      map.addLayer({ id: 'near-area-fill', type: 'fill', source: 'near-area', paint: { 'fill-opacity': 0.08 } });
+      map.addLayer({ id: 'near-area-line', type: 'line', source: 'near-area', paint: { 'line-width': 2, 'line-opacity': 0.7 } });
+    } catch { return; } // the style is still loading: style.load draws it
+  }
+  map.setPaintProperty('near-area-fill', 'fill-color', color);
+  map.setPaintProperty('near-area-line', 'line-color', color);
 }
 
 // Pick a spot by moving the map under a cross (setting a stay on the map).

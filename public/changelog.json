@@ -2,6 +2,18 @@
   "about": "What's new in Tabi, newest first. Every release that changes package.json's version adds an entry here in the same pull request (test/changelog.test.mjs checks). Write changes for the people using the app, one short sentence each.",
   "releases": [
     {
+      "version": "2.4.0",
+      "date": "2026-12-23",
+      "tickets": [
+        "TA-75"
+      ],
+      "changes": [
+        "Places nearby: see sights, food, cafés, shops, parks and fun around you, or around a friend who's sharing their location, and add them to the trip.",
+        "Pick how far to look, from 300 m to 2 km. Places show in a list, closest first, and on the map.",
+        "Open it from a friend's card, the Friends list or Add places."
+      ]
+    },
+    {
       "version": "2.3.1",
       "date": "2026-12-22",
       "tickets": [

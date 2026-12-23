@@ -14,6 +14,7 @@ A private, self-hosted web app for a group of friends travelling together: a sha
 - [x] Your avatar at the top left shows that you're signed in, and whether you're connected or offline. A red **!** on it means unread notifications.
 - [x] Search across Japan (Photon/OpenStreetMap). The search bar also accepts pasted map links.
 - [x] Press and hold the map (or right-click on a computer) to drop a pin.
+- [x] **Places nearby**: sights, food, cafés, shops, parks or fun within 300 m to 2 km of you, or of a friend who's sharing their location. They're listed closest first and pinned on the map; tap one to add it to the trip. Open it from a friend's card, the Friends list or *Add places*.
 - [x] Place markers coloured by status. Each confirmed stop on the selected day is a numbered "station".
 - [x] **Day line strip**: the day's stops drawn like a train line, with a count of stops left, visited stops filled in, and the next stop pulsing.
 - [x] Friend bubbles with last-seen times, plus a row of chips to jump to each friend.
@@ -299,7 +300,7 @@ Browsers, iOS Safari in particular, pause GPS when a web app is in the backgroun
 ## Free services used (no API keys)
 
 - **OpenFreeMap**: map tiles (© OpenMapTiles, © OpenStreetMap contributors).
-- **Photon by Komoot**: search. Requests go through your server and are cached there.
+- **Photon by Komoot**: search and places nearby. Requests go through your server and are cached there. For places nearby, the spot is rounded to about 100 m and whose it is isn't sent.
 - **Frankfurter** (api.frankfurter.dev): exchange rates (European Central Bank data). If it can't be reached, the last saved rates are used, with their date.
 - **Google Maps**: only as outbound links for directions, plus server-side fetches to resolve share links and download public My Maps.
 - **Tesseract.js**: OCR, served from your own server and run on the phone.
