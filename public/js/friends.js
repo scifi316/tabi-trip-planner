@@ -41,6 +41,7 @@ function renderList() {
     <div class="links friends-actions">
       ${others.length ? `<button class="btn" data-wave data-tip="Send everyone on the trip a 👋"><span class="react-e" aria-hidden="true">👋</span>Wave to everyone</button>` : ''}
       ${live.length > 1 ? `<button class="btn" data-all>${icon('fit')}Show everyone on the map</button>` : ''}
+      <button class="btn" data-nearby>${icon('search')}Places nearby</button>
     </div>
     <div class="card" style="margin:0;border:1px solid var(--line)">
       ${others.map(({ u, st }) => {
@@ -54,6 +55,7 @@ function renderList() {
     </div>`;
   listSheet.body.querySelectorAll('[data-friend]').forEach((b) => b.onclick = () => { listSheet.close(); openFriend(+b.dataset.friend, { pinpoint: true }); });
   listSheet.body.querySelector('[data-all]')?.addEventListener('click', () => { listSheet.close(); emit('fit-friends'); });
+  listSheet.body.querySelector('[data-nearby]').onclick = async () => { listSheet.close(); (await import('./nearby.js')).openNearby(); };
   listSheet.body.querySelector('[data-wave]')?.addEventListener('click', async (e) => {
     const b = e.currentTarget;
     b.disabled = true;
@@ -116,6 +118,7 @@ async function renderFriend() {
             : `<button class="btn primary" data-follow aria-pressed="false" data-tip="Zoom to ${esc(u.name)} and keep them centred as they move">${icon('locate')}Follow</button>`}
           <a class="btn" href="https://www.google.com/maps/dir/?api=1&destination=${loc.lat},${loc.lng}&travelmode=walking" target="_blank" rel="noopener">${icon('walk')}Walk there</a>
           <button class="btn" data-meet>${icon('flag')}Meet here</button>
+          <button class="btn" data-nearby>${icon('search')}Places nearby</button>
         </div>`
       : `<p class="help">${u.shareLocation ? `${esc(u.name)} has sharing on, but their phone hasn’t sent a location yet.` : `${esc(u.name)} isn’t sharing their location.`}</p>`}
     </section>
@@ -155,6 +158,7 @@ async function renderFriend() {
   b.querySelector('[data-follow]')?.addEventListener('click', () => { toMap(); emit('focus-friend', u.id); emit('follow-friend', u.id); });
   b.querySelector('[data-unfollow]')?.addEventListener('click', () => emit('stop-follow'));
   b.querySelector('[data-meet]')?.addEventListener('click', () => { friendSheet.close(); emit('meet-here', { name: `Where ${u.name} is`, lat: loc.lat, lng: loc.lng }); }); // TA-38
+  b.querySelector('[data-nearby]')?.addEventListener('click', async () => { friendSheet.close(); (await import('./nearby.js')).openNearby(u.id); }); // TA-75
   bindReactionRow(b, u);
   b.querySelector('[data-dm]')?.addEventListener('click', async () => { friendSheet.close(); (await import('./chat.js')).openDm(u.id); }); // 2.0
   b.querySelector('[data-itin]').onclick = () => { friendSheet.close(); emit('itin-person', u.id); emit('go', 'itinerary'); };

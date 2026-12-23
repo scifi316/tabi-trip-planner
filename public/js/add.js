@@ -21,8 +21,7 @@ export function findDuplicate(item) {
 }
 
 // Confirm a single place (search result, dropped pin, resolved link)
-export function openAddOne(item, { defaultDay = '', meet = false } = {}) {
-  const dup = findDuplicate(item);
+export function openAddOne(item, { defaultDay = '', meet = false, stay = false, dup = findDuplicate(item) } = {}) {
   const sheet = openSheet({
     title: item.name || 'Dropped pin',
     sub: item.address || `${item.lat.toFixed(5)}, ${item.lng.toFixed(5)}`,
@@ -57,7 +56,7 @@ export function openAddOne(item, { defaultDay = '', meet = false } = {}) {
     });
     sheet.close();
     toast('Added to the trip');
-    emit('focus-place', id);
+    if (!stay) emit('focus-place', id); // stay: leave the card and the map as they are (Places nearby)
   };
   return sheet;
 }
@@ -88,7 +87,9 @@ export function openImport(tab = 'search') {
 function paneSearch(pane, sheet) {
   pane.innerHTML = `
     <input class="input" type="search" data-q placeholder="Temple, ramen shop, station, address…" enterkeyhint="search">
-    <div data-res style="margin-top:8px"></div>`;
+    <div data-res style="margin-top:8px"></div>
+    <button class="btn block" data-nearby style="margin-top:8px">${icon('locate')}See places near you or a friend</button>`;
+  pane.querySelector('[data-nearby]').onclick = async () => { sheet.close(); (await import('./nearby.js')).openNearby(); };
   const input = pane.querySelector('[data-q]');
   const res = pane.querySelector('[data-res]');
   const run = debounce(async () => {
