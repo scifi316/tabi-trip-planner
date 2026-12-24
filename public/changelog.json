@@ -2,6 +2,21 @@
   "about": "What's new in Tabi, newest first. Every release that changes package.json's version adds an entry here in the same pull request (test/changelog.test.mjs checks). Write changes for the people using the app, one short sentence each.",
   "releases": [
     {
+      "version": "2.7.0",
+      "date": "2026-12-24",
+      "tickets": [
+        "TA-78"
+      ],
+      "changes": [
+        "Tabi opens much faster, most of all on a slow connection: the app itself now opens from your phone.",
+        "Settings is a short menu, with a page for each part.",
+        "Back closes the card or page that's open instead of leaving Tabi.",
+        "During the trip, the itinerary opens on today's plan.",
+        "Tidier screens: one-line titles, and fewer buttons on place cards, friends and new expenses. Private, place, subgroup and notes are under More options.",
+        "On a computer: keyboard shortcuts. Press ? to see them."
+      ]
+    },
+    {
       "version": "2.6.0",
       "date": "2026-12-23",
       "tickets": [

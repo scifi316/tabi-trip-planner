@@ -126,8 +126,10 @@ function render() {
     <div class="links">
       <a class="btn primary" href="${googleDirections(p, 'transit')}" target="_blank" rel="noopener">${icon('route')}Directions</a>
       <a class="btn" href="${googleDirections(p, 'walking')}" target="_blank" rel="noopener">${icon('walk')}Walk there</a>
+    </div>
+    <div class="links three">
       <a class="btn" href="${googlePlace(p)}" target="_blank" rel="noopener">${icon('external')}Google Maps</a>
-      <button class="btn" data-show>${icon('pin')}Show on map</button>
+      <button class="btn" data-show>${icon('pin')}On map</button>
       <button class="btn" data-meet>${icon('flag')}Meet here</button>
     </div>
 

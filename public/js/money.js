@@ -113,7 +113,7 @@ export function render() {
   el.innerHTML = `
   <div class="page">
     <header class="page-head">${meButton()}
-      <div class="grow"><h1>Money</h1><div class="sub">Trip currency ${esc(base())}${totalSpent ? `, ${fmt(totalSpent)} spent so far` : ''}</div></div>
+      <div class="grow"><h1>Money</h1><div class="sub">${totalSpent ? `${fmt(totalSpent)} spent` : `In ${esc(base())}`}</div></div>
       <button class="btn small primary" data-add>${icon('plus')}Expense</button>
     </header>
 
@@ -455,6 +455,7 @@ export function openExpense(existing) {
       <div data-split></div>
       <p class="err" data-err hidden></p>
 
+      <details class="more" ${d.visibility === 'private' || d.placeId || d.notes || (existing && d.groupId) ? 'open' : ''}><summary>More options<span class="help">Private, place, ${state.subgroups.length ? 'subgroup, ' : ''}notes</span>${icon('chevron-down', 'small')}</summary>
       <label class="row" style="padding:12px 0;gap:12px"><div class="grow"><div class="label">${icon('lock', 'small')} Private</div>
         <div class="help">Only the payer and the people in this split can see it.</div></div>
         <span class="switch"><input type="checkbox" data-private ${d.visibility === 'private' ? 'checked' : ''} aria-label="Private"><span></span></span></label>
@@ -467,6 +468,7 @@ export function openExpense(existing) {
           ${state.subgroups.map((g) => `<option value="${g.id}" ${g.id === d.groupId ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select></label>` : ''}
       </div>
       <label class="field"><span>Notes</span><textarea class="input" data-notes rows="2">${esc(d.notes || '')}</textarea></label>
+      </details>
       ${existing ? `<p class="faint" style="font-size:12.5px">Added by ${esc(userById(existing.createdBy)?.name || 'someone')}</p>` : ''}`,
     foot: `${existing ? `<button class="btn danger" data-delete>${icon('trash')}Delete</button>` : '<button class="btn" data-close>Cancel</button>'}<button class="btn primary" data-save>Save</button>`,
   });

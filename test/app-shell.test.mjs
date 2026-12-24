@@ -1,0 +1,146 @@
+// 2.7.0 (TA-78): opening the app from the phone (sw.js), the server's side of it, and Back closing cards.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import vm from 'node:vm';
+import { fileURLToPath } from 'node:url';
+import { createBackstack } from '../public/js/backstack.js';
+const { openDb } = await import('../server/db.js');
+const { createBlobStore } = await import('../server/blobs.js');
+const { createApp } = await import('../server/app.js');
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const SW = fs.readFileSync(path.join(ROOT, 'public/sw.js'), 'utf8');
+const tick = (ms = 5) => new Promise((r) => setTimeout(r, ms));
+
+// ---------- the service worker, with pretend caches and a pretend server ----------
+function worker(server, { stores = new Map(), waitScale = 0.01 } = {}) {
+  const keyOf = (r) => { const u = new URL(typeof r === 'string' ? r : r.url, 'https://tabi.test'); return u.pathname + u.search; };
+  const cache = (m) => ({ match: async (r) => m.get(keyOf(r))?.clone(), put: async (r, res) => { m.set(keyOf(r), res); } });
+  const caches = {
+    open: async (n) => { if (!stores.has(n)) stores.set(n, new Map()); return cache(stores.get(n)); },
+    has: async (n) => stores.has(n), keys: async () => [...stores.keys()], delete: async (n) => stores.delete(n),
+    match: async (r) => { for (const m of stores.values()) { const h = m.get(keyOf(r)); if (h) return h.clone(); } },
+  };
+  const on = {}, asked = [];
+  const ctx = vm.createContext({ caches, Response, Request, URL, AbortSignal, console, Promise,
+    setTimeout: (f, ms) => setTimeout(f, ms * waitScale), clearTimeout,
+    fetch: async (r) => { const k = keyOf(r); asked.push(k); return server(k); },
+    self: { addEventListener: (t, f) => { on[t] = f; }, location: { origin: 'https://tabi.test' }, skipWaiting: async () => {}, clients: { claim: async () => {} }, registration: {}, navigator: {} } });
+  vm.runInContext(SW, ctx);
+  const fire = async (type, extra = {}) => {
+    const waits = []; let answer;
+    on[type]({ ...extra, waitUntil: (p) => waits.push(p), respondWith: (p) => { answer = p; } });
+    const res = await answer;
+    return { res, settled: (async () => { for (let i = 0; i < waits.length; i++) await waits[i]; })() };
+  };
+  const get = (p, mode = 'cors') => fire('fetch', { request: { url: `https://tabi.test${p}`, method: 'GET', mode } });
+  return { fire, get, asked, stores };
+}
+const file = (build, k) => new Response(`${build} ${k}`, { headers: { 'X-Tabi-Build': build } });
+
+test('a saved version opens without asking the server for anything but the page', async () => {
+  const w = worker((k) => file('1', k));
+  await (await w.fire('install')).settled;
+  w.asked.length = 0;
+  const page = await w.get('/', 'navigate');
+  assert.equal(await page.res.text(), '1 /'); await page.settled;
+  assert.equal(await (await w.get('/js/main.js')).res.text(), '1 /js/main.js');
+  assert.deepEqual(w.asked, ['/']);
+});
+
+test('an update: the new page gets only new files, and the old version goes once the new one is saved', async () => {
+  let live = '1';
+  const w = worker((k) => file(live, k));
+  await (await w.fire('install')).settled;
+  live = '2';
+  const page = await w.get('/', 'navigate');
+  assert.equal(await page.res.text(), '2 /');
+  assert.equal(await (await w.get('/js/store.js')).res.text(), '2 /js/store.js', 'not version 1’s, though that is saved');
+  await page.settled;
+  assert.deepEqual([...w.stores.keys()].filter((k) => /shell/.test(k)).sort(), ['tabi-shell-2', 'tabi-shell-meta']);
+  w.asked.length = 0;
+  assert.equal(await (await w.get('/js/store.js')).res.text(), '2 /js/store.js');
+  assert.deepEqual(w.asked, []);
+});
+
+test('files from another version, or a missing one, never count as saved', async () => {
+  const w = worker((k) => (k === '/js/map.js' ? file('0', k) : file('1', k))); // a backup server a version behind answered one
+  await (await w.fire('install')).settled;
+  assert.ok(!w.stores.get('tabi-shell-1').has('/__saved')); assert.ok(!w.stores.get('tabi-shell-1').has('/js/map.js'));
+  w.asked.length = 0;
+  await w.get('/js/main.js');
+  assert.deepEqual(w.asked, ['/js/main.js'], 'so the app still loads from the server');
+});
+
+test('no connection, or a server that hangs: the saved page and files, also after the worker restarts', async () => {
+  const a = worker((k) => file('1', k));
+  await (await a.fire('install')).settled;
+  const off = worker(() => { throw new TypeError('offline'); }, { stores: a.stores });
+  assert.equal(await (await off.get('/', 'navigate')).res.text(), '1 /index.html');
+  assert.equal(await (await off.get('/js/chat.js')).res.text(), '1 /js/chat.js');
+  let answer; const slow = worker((k) => (k === '/' ? new Promise((r) => { answer = () => r(file('2', k)); }) : file('2', k)), { stores: a.stores });
+  assert.equal(await (await slow.get('/', 'navigate')).res.text(), '1 /index.html', 'opened from the phone');
+  answer(); await tick();
+  assert.equal(await (await slow.get('/js/ui.js')).res.text(), '1 /js/ui.js', 'the late answer doesn’t mix version 2 into it');
+});
+
+test('every module of the app is in the saved list, and everything in the list exists', () => {
+  const list = [...SW.slice(SW.indexOf('const SHELL'), SW.indexOf('];')).matchAll(/'(\/[^']*)'/g)].map((m) => m[1]);
+  for (const f of list) if (f !== '/' && !f.startsWith('/vendor/')) assert.ok(fs.existsSync(path.join(ROOT, 'public', f)), `${f} is gone: the app could never be saved in full`);
+  for (const dir of ['js', 'js/games']) for (const f of fs.readdirSync(path.join(ROOT, 'public', dir))) if (/\.js$/.test(f) && f !== 'dev.js') assert.ok(list.includes(`/${dir}/${f}`), `/${dir}/${f} isn’t saved for offline`);
+});
+
+// ---------- the server's side ----------
+let app, db, base; const DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'tabi-shell-test-'));
+before(async () => { db = openDb(DIR); app = createApp({ db, blobs: createBlobStore(DIR, null), root: ROOT, dataDir: DIR, env: { ...process.env, DEV_KEY: '' } }); await new Promise((r) => app.server.listen(0, r)); base = `http://127.0.0.1:${app.server.address().port}`; });
+after(async () => { await app.close(); db.close(); fs.rmSync(DIR, { recursive: true, force: true }); });
+
+test('files say which version they are, unchanged ones aren’t sent again, and the page asks for its modules at once', async () => {
+  const page = await fetch(`${base}/`), html = await page.text(), build = page.headers.get('x-tabi-build');
+  assert.ok(html.includes(`content="${build}"`)); assert.ok(!html.includes('{{'));
+  const pre = [...html.matchAll(/modulepreload" href="([^"]+)"/g)].map((m) => m[1]);
+  for (const f of ['/js/main.js', '/js/store.js', '/js/map.js', '/js/chat.js', '/js/games/golf.js', '/vendor/maplibre-gl/maplibre-gl.mjs']) assert.ok(pre.includes(f), f);
+  for (const f of pre) assert.equal((await fetch(base + f, { method: 'HEAD' })).status, 200, f);
+  for (const f of ['/js/ui.js', '/app.css', '/', '/vendor/maplibre-gl/maplibre-gl.css', '/icons/icon-192.png']) {
+    const r = await fetch(base + f); await r.arrayBuffer();
+    assert.equal(r.headers.get('x-tabi-build'), build, f);
+    const again = await fetch(base + f, { headers: { 'If-None-Match': r.headers.get('etag') } });
+    assert.equal(again.status, 304, f); assert.equal(again.headers.get('x-tabi-build'), build);
+    assert.equal((await fetch(base + f, { headers: { 'If-None-Match': 'W/"other"' } })).status, 200);
+  }
+  assert.equal((await fetch(`${base}/manifest.webmanifest`)).headers.get('x-tabi-build'), build);
+});
+
+// ---------- Back ----------
+function browser() {
+  const entries = [null]; let i = 0; const pops = [];
+  const win = { history: { get state() { return entries[i]; }, pushState: (s) => { entries.splice(++i); entries.push(s); }, replaceState: (s) => { entries[i] = s; },
+    back: () => setTimeout(() => { if (i > 0) { i--; pops.forEach((f) => f()); } else win.left = true; }, 0) },
+  addEventListener: (t, f) => pops.push(f), setTimeout: (f) => setTimeout(f, 1), clearTimeout, left: false };
+  return { win, at: () => i };
+}
+const back = async (b) => { b.win.history.back(); await tick(15); };
+
+test('Back closes the top card, then the next, then leaves', async () => {
+  const b = browser(), s = createBackstack(b.win), closed = [];
+  for (const n of ['settings page', 'sheet']) { const done = s.open(() => { closed.push(n); done(); }); }
+  await back(b); assert.deepEqual(closed, ['sheet']);
+  await back(b); assert.deepEqual(closed, ['sheet', 'settings page']); assert.equal(b.win.left, false);
+  await back(b); assert.equal(b.win.left, true);
+});
+test('a card closed with its X leaves no dead Back press, also when another opens straight after', async () => {
+  const b = browser(), s = createBackstack(b.win); let shut = 0;
+  s.open(() => {})(); await tick(20); assert.equal(b.at(), 0);
+  s.open(() => {})(); const done = s.open(() => { shut++; done(); }); await tick(20);
+  assert.equal(b.at(), 1); assert.equal(s.count(), 1);
+  await back(b); assert.equal(shut, 1); assert.equal(b.at(), 0);
+  await back(b); assert.equal(b.win.left, true);
+});
+test('a card over a conversation: Back closes the card and stays in the conversation', async () => {
+  const b = browser(), s = createBackstack(b.win); let shut = 0;
+  b.win.history.pushState({ chat: 'trip' });
+  const done = s.open(() => { shut++; done(); });
+  await back(b); assert.equal(shut, 1); assert.deepEqual(b.win.history.state, { chat: 'trip' });
+});

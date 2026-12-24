@@ -78,14 +78,15 @@ export function render() {
   const perDay = (d) => all.filter((p) => p.day === d && p.status !== 'vetoed').length;
   const tr = state.trip;
 
+  const scrolled = ['.days', '.chips'].map((q) => el.querySelector(q)?.scrollLeft || 0); // a vote or an update redraws: stay where you were
   el.innerHTML = `
     <div class="page">
       <header class="page-head">
         ${meButton()}
         <div class="grow"><h1>${esc(tr.name || 'Itinerary')}</h1>
-          <div class="sub">${tr.start && tr.end ? `${esc(fmtDay(tr.start, { day: 'numeric', month: 'short' }))} to ${esc(fmtDay(tr.end, { day: 'numeric', month: 'short', year: 'numeric' }))}, ${days.length} days` : `${all.length} places`}</div></div>
-        <button class="btn small" data-album aria-label="Trip photos" data-tip="Picture a day: the group’s photos for each day">${icon('camera')}Photos</button>
-        <button class="btn small primary" data-add>${icon('plus')}Add</button>
+          <div class="sub">${tr.start && tr.end ? `${esc(fmtDay(tr.start, { day: 'numeric', month: 'short' }))} to ${esc(fmtDay(tr.end, { day: 'numeric', month: 'short' }))}` : `${all.length} places`}</div></div>
+        <button class="btn small" data-album aria-label="Trip photos" data-tip="Picture a day: the group’s photos for each day">${icon('camera')}<span class="wide-only">Photos</span></button>
+        <button class="btn small primary" data-add aria-label="Add places">${icon('plus')}<span class="not-tiny">Add</span></button>
       </header>
 
       <div class="days" role="group" aria-label="Choose a day">
@@ -98,7 +99,7 @@ export function render() {
       </div>
 
       <div class="chips" role="group" aria-label="Filter by status">
-        ${FILTERS.filter(([k]) => k !== 'removed' || admin).map(([k, label]) => `<button class="chip" data-filter="${k}" aria-pressed="${filter === k}">
+        ${FILTERS.filter(([k]) => (k !== 'removed' || admin) && (k === 'all' || k === filter || counts[k])).map(([k, label]) => `<button class="chip" data-filter="${k}" aria-pressed="${filter === k}">
           ${k !== 'all' ? `<span class="sw" style="--sw:${STATUS[k].color}"></span>` : ''}${label}<span class="n">${counts[k] || 0}</span></button>`).join('')}
       </div>
 
@@ -114,6 +115,7 @@ export function render() {
       <div data-list></div>
     </div>`;
 
+  ['.days', '.chips'].forEach((q, i) => { const e = el.querySelector(q); if (e) e.scrollLeft = scrolled[i]; });
   const list = el.querySelector('[data-list]');
   if (!all.length) {
     list.innerHTML = `<div class="empty"><h3>No places yet</h3><p>Import your Google My Maps, paste links friends sent you, or search for spots.</p>
@@ -242,4 +244,16 @@ function planStops() {
 
 function pickHint(d) { toast(`Open a place and set its day to ${fmtDay(d)}`); }
 
-export function showItinerary() { render(); }
+// The first look at the itinerary during the trip is today's plan, if there is one (2.7.0); after that, whatever
+// day was picked last stays.
+let looked = false;
+export function showItinerary() {
+  const t = today();
+  if (!looked && state.places.size) {
+    looked = true;
+    if (day === 'all' && filter === 'all' && !person && tripDays().includes(t) && [...state.places.values()].some((p) => p.day === t && !p.removedAt && p.status !== 'vetoed')) day = t;
+  }
+  render();
+  const strip = root().querySelector('.days'), at = strip?.querySelector(day === 'all' ? '.today' : '[aria-pressed="true"]');
+  if (at) strip.scrollLeft = at.offsetLeft - (strip.clientWidth - at.offsetWidth) / 2;
+}
