@@ -57,7 +57,7 @@ function render() {
   el.querySelector('[data-notif-settings]').onclick = async () => {
     const { emit } = await import('./store.js');
     await emit('go', 'settings');
-    $('#screen-settings [data-section=notifications]')?.scrollIntoView({ block: 'start' });
+    (await import('./settings.js')).openSettingsPage('notifications');
   };
   el.querySelector('[data-older]')?.addEventListener('click', loadOlder);
   bindList(el, null, {

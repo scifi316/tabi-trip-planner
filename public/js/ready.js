@@ -110,7 +110,7 @@ async function fix(id, btn, deps) {
       return toast(r.ok === false ? r.error : 'Sharing on. Your location updates while Tabi is open.');
     }
     case 'share-setup': // keep sharing when Tabi is closed: the Android app, or OwnTracks
-      if (inApp()) return document.querySelector('[data-section=location]')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      if (inApp()) return (await import('./settings.js')).openSettingsPage('location');
       if (onAndroid() && state.config.androidApp) return openAndroidSheet();
       return deps.ownTracksSheet();
     case 'recovery': return recoveryAction();

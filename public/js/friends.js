@@ -38,10 +38,10 @@ function renderList() {
     .sort((a, b) => (b.st.loc?.ts || 0) - (a.st.loc?.ts || 0) || a.u.name.localeCompare(b.u.name));
   const live = others.filter((x) => x.st.loc);
   listSheet.body.innerHTML = `
-    <div class="links friends-actions">
-      ${others.length ? `<button class="btn" data-wave data-tip="Send everyone on the trip a 👋"><span class="react-e" aria-hidden="true">👋</span>Wave to everyone</button>` : ''}
-      ${live.length > 1 ? `<button class="btn" data-all>${icon('fit')}Show everyone on the map</button>` : ''}
-      <button class="btn" data-nearby>${icon('search')}Places nearby</button>
+    <div class="links three friends-actions">
+      ${others.length ? `<button class="btn" data-wave data-tip="Send everyone on the trip a 👋"><span class="react-e" aria-hidden="true">👋</span>Wave to all</button>` : ''}
+      ${live.length > 1 ? `<button class="btn" data-all>${icon('fit')}Show all</button>` : ''}
+      <button class="btn" data-nearby>${icon('search')}Nearby</button>
     </div>
     <div class="card" style="margin:0;border:1px solid var(--line)">
       ${others.map(({ u, st }) => {

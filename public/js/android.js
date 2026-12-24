@@ -96,7 +96,7 @@ export function openAndroidSheet() {
 // ---------- Settings › Android app (admins) ----------
 export function adminHtml() {
   const a = app();
-  return `<section class="section" data-section="android"><h2>Android app (admins)</h2><div class="card">
+  return `<section class="section" data-page="android" data-section="android"><h2>Android app (admins)</h2><div class="card">
     <div class="row stack"><div class="help">Build the app on GitHub (the <b>Android app</b> workflow), download the APK from the <b>android-build</b> release, and upload it here. People on Android then see “Get the Android app” in Settings, and phones that have it are told about updates.</div></div>
     <div class="row"><div class="grow"><div class="label">${a ? `Version ${esc(a.version)}${a.test ? ' <span class="tag new">Test build</span>' : ''}` : 'Not uploaded yet'}</div>
       ${a ? `<div class="help">${mb(a.size)}, uploaded ${esc(ago(a.at))}</div>` : ''}</div>

@@ -1,6 +1,7 @@
 // Settings screen: account, location sharing, appearance, offline maps, trip, members, data.
 import { state, on, emit, op, api, userById, signOutLocal } from './store.js';
 import { esc, icon, avatar, toast, ago, openSheet } from './ui.js';
+import { openLayer } from './backstack.js';
 import { deviceSending, syncWatcher, isWatching, requestWake } from './location.js';
 import { planPack, downloadPack, mapCacheInfo, clearMapCache, noteStopsPackDone } from './offline.js';
 import { openImport } from './add.js';
@@ -8,7 +9,7 @@ import { meButton, applyTheme, hardReload } from './main.js';
 import { resetTours, maybeStartTour } from './tour.js';
 import { openGroups } from './groups.js';
 import { getMap } from './map.js';
-import { prefsHtml, bindPrefs } from './notifications.js';
+import { prefsHtml, bindPrefs, wideScreen } from './notifications.js';
 import { openPhotoEditor } from './photo.js';
 import { ownTracksBadge } from './owntracks.js';
 import { recoveryAction, recoveryStatus, openRecoverySetup, openResetLink } from './account.js';
@@ -80,6 +81,58 @@ function memberRow(u, me, admin) {
         </div>`;
 }
 
+// ---------- the menu and its pages (2.7.0) ----------
+// Settings was one very long page. Now it's a short menu, and each row opens its own page: over the menu on
+// phones (the arrow or Back returns), beside it on computers. Every page is in the document all the time,
+// hidden, so what's wired up in bind() doesn't depend on which one is showing.
+const PAGES = {
+  account: 'Your account', location: 'Location sharing', notifications: 'Notifications', look: 'Appearance', offline: 'Offline maps',
+  trip: 'Trip', people: 'Group', data: 'Import and export', android: 'Android app', activity: 'Recent activity', changelog: 'What’s new',
+};
+let page = '';                 // '' is the menu
+let closePage = null, menuScroll = 0;
+export function openSettingsPage(id) {
+  if (!PAGES[id]) return;
+  if (!page) menuScroll = root().scrollTop;
+  page = id;
+  closePage ||= wideScreen() ? null : openLayer(() => { closePage = null; showMenu(); });
+  render();
+  root().scrollTop = 0;
+}
+function showMenu() {
+  closePage?.(); closePage = null;
+  if (!page) return;
+  page = '';
+  if (!isShown()) return;
+  render();
+  root().scrollTop = menuScroll;
+}
+on('tab', (t) => { if (t !== 'settings') { page = ''; closePage?.(); closePage = null; } });
+addEventListener('resize', () => { if (isShown() && root().dataset.wide !== String(wideScreen())) maybeRender(); });
+
+const menuRow = (id, ic, sub = '') => `<button class="row set-row" data-page-open="${id}" ${page === id ? 'aria-current="true"' : ''}>${icon(ic)}<span class="grow">${PAGES[id]}</span>${sub ? `<span class="set-now">${esc(sub)}</span>` : ''}${icon('chevron-right', 'small')}</button>`;
+function menuHtml(me, tr, admin) {
+  const theme = { light: 'Light', dark: 'Dark' }[localStorage.getItem('tabi.theme')] || 'Match phone';
+  return `
+    <div class="card"><button class="row set-me" data-page-open="account" ${page === 'account' ? 'aria-current="true"' : ''}>${avatar(me, 'big')}<span class="grow"><span class="label">${esc(me.name)}</span><span class="help">Photo, password, sign out</span></span>${icon('chevron-right', 'small')}</button></div>
+    <div class="card">
+      ${menuRow('location', 'locate', me.shareLocation ? 'On' : 'Off')}
+      ${menuRow('notifications', 'bell')}
+      ${menuRow('look', 'settings', theme)}
+      ${menuRow('offline', 'download', download ? 'Saving…' : '')}
+    </div>
+    <div class="card">
+      ${menuRow('trip', 'calendar', tr.name)}
+      ${menuRow('people', 'users', `${state.users.length} ${state.users.length === 1 ? 'person' : 'people'}`)}
+      ${menuRow('data', 'swap')}
+      ${admin && androidAdminHtml() ? menuRow('android', 'phone') : ''}
+    </div>
+    <div class="card">
+      ${menuRow('activity', 'clock')}
+      ${menuRow('changelog', 'info', state.config.version || '')}
+    </div>`;
+}
+
 export function render() {
   const el = root();
   const me = state.me || {};
@@ -91,13 +144,20 @@ export function render() {
   const invite = tr.joinCode ? `${location.origin}/?${gate}join=${tr.joinCode}` : '';
   const pending = state.outbox.length;
 
+  const wide = wideScreen();
+  el.dataset.wide = wide;
+  if (wide && !page) page = 'account'; // the menu always shows beside a page there
+  if (page === 'android' && !admin) page = '';
   el.innerHTML = `
-  <div class="page">
-    <header class="page-head">${meButton()}<div class="grow"><h1>Settings</h1>
+  <div class="page set-page" data-on="${page}">
+    <header class="page-head">${page && !wide ? `<button class="icon-btn" data-menu aria-label="Back to Settings">${icon('chevron-left')}</button>` : meButton()}<div class="grow"><h1>${page && !wide ? PAGES[page] : 'Settings'}</h1>
       <div class="sub">${state.conn === 'online' ? 'Connected' : state.conn === 'connecting' ? 'Connecting…' : 'Offline'}${pending ? `, ${pending} change${pending > 1 ? 's' : ''} waiting to sync` : ''}</div></div></header>
 
-    ${readyCardHtml({ downloading: !!download }) || recoveryBanner()}
-    <section class="section"><h2>You</h2><div class="card">
+    ${wide || !page ? readyCardHtml({ downloading: !!download }) || recoveryBanner() : ''}
+    <div class="set-wrap">
+    <nav class="set-menu" aria-label="Settings" ${wide || !page ? '' : 'hidden'}>${menuHtml(me, tr, admin)}</nav>
+    <div class="set-detail" ${page ? '' : 'hidden'}>
+    <section class="section" data-page="account"><h2>Your account</h2><div class="card">
       <div class="row"><button class="photo-btn" data-photo aria-label="Change your profile photo">${avatar(me, 'big')}<span class="photo-cam">${icon('camera', 'small')}</span></button>
         <div class="grow"><div class="label">${esc(me.name)}</div><div class="help">${admin ? 'Trip admin' : 'Member'}</div></div>
         <button class="btn small" data-rename>Rename</button></div>
@@ -114,7 +174,7 @@ export function render() {
         <button class="btn small danger" data-leave>Leave…</button></div>
     </div></section>
 
-    <section class="section" data-section="location"><h2>Location sharing</h2><div class="card">
+    <section class="section" data-page="location" data-section="location"><h2>Location sharing</h2><div class="card">
       <div class="row"><div class="grow"><div class="label">Share my location with the group</div>
         <div class="help">${me.shareLocation ? 'Friends can see where you are.' : 'Off. Nobody can see where you are.'}</div></div>
         ${sw('data-share', me.shareLocation, 'Share my location')}</div>
@@ -133,20 +193,21 @@ export function render() {
       </div>`}
     </div></section>
 
-    <section class="section" data-section="notifications"><h2>Notifications</h2><div class="card">
+    <section class="section" data-page="notifications" data-section="notifications"><h2>Notifications</h2><div class="card">
       <div class="row stack"><div class="help">New ones show as a red ! on your picture at the top left. Tap it to read them.</div></div>
       ${pushBlockHtml()}
       <div class="row stack"><div class="help">Choose what you want to hear about:</div></div>
       ${prefsHtml()}
     </div></section>
 
-    <section class="section"><h2>Appearance</h2><div class="card">
+    <section class="section" data-page="look"><h2>Appearance</h2><div class="card">
       <div class="row stack"><div class="label" style="margin-bottom:8px">Theme</div>${seg('themepick', theme, [['system', 'Match phone'], ['light', 'Light'], ['dark', 'Dark']])}</div>
       <div class="row stack"><div class="label" style="margin-bottom:8px">Map labels</div>${seg('labels', labels, [['both', 'Both'], ['en', 'English'], ['ja', '日本語']])}</div>
       <div class="row"><div class="grow"><div class="label">Tips</div><div class="help">Replay the short tours of each screen.</div></div><button class="btn small" data-tips>Show tips again</button></div>
+      ${matchMedia('(pointer: fine)').matches ? '<div class="row"><div class="grow"><div class="label">Keyboard shortcuts</div><div class="help">Press ? anywhere to see them.</div></div><button class="btn small" data-keys>Show</button></div>' : ''}
     </div></section>
 
-    <section class="section" data-section="offline"><h2>Offline maps</h2><div class="card">
+    <section class="section" data-page="offline" data-section="offline"><h2>Offline maps</h2><div class="card">
       <div class="row stack"><div class="help" data-cache-info>Checking saved maps…</div>
         ${download ? `<div class="progress" style="margin-top:10px"><div style="width:${download.total ? (download.done / download.total) * 100 : 0}%"></div></div>
           <div class="help num" style="margin-top:6px">${download.done} of ${download.total} files</div>` : ''}
@@ -159,7 +220,7 @@ export function render() {
       </div>
     </div></section>
 
-    <section class="section"><h2>Trip</h2><div class="card">
+    <section class="section" data-page="trip"><h2>Trip</h2><div class="card">
       ${admin ? `
       <div class="row stack">
         <label class="field"><span>Trip name</span><input class="input" data-trip="name" value="${esc(tr.name || '')}"></label>
@@ -186,7 +247,7 @@ export function render() {
         ${admin ? `<button class="btn small" data-currency-change aria-label="Change the trip currency, now ${esc(tr.currency || 'JPY')}">${esc(tr.currency || 'JPY')} ${icon('swap', 'small')}</button>` : `<b>${esc(tr.currency || 'JPY')}</b>`}</div>
     </div></section>
 
-    <section class="section"><h2>Group</h2><div class="card">
+    <section class="section" data-page="people"><h2>Group</h2><div class="card">
       <div class="row"><div class="grow"><div class="label">Subgroups</div><div class="help">${state.subgroups.length ? `${state.subgroups.length} subgroup${state.subgroups.length > 1 ? 's' : ''}` : 'For when the group splits up for a day or two.'}</div></div>
         <button class="btn small" data-subgroups>${icon('users')}Manage</button></div>
       <div class="row"><div class="grow"><div class="label">Stays and travel</div><div class="help">${(state.stays || []).length ? (state.stays || []).map((x) => esc(x.name)).join(', ') : 'Add your hotel or Airbnb. It shows on the map as “Home”.'}${(state.legs || []).length ? ` · ${(state.legs || []).length === 1 ? '1 flight or train' : `${(state.legs || []).length} flights and trains`}` : ''}</div></div>
@@ -198,7 +259,7 @@ export function render() {
       ${state.users.map((u) => memberRow(u, me, admin)).join('')}
     </div></section>
     ${admin && state.formerUsers.length ? `
-    <section class="section" data-section="former"><h2>Former members</h2><div class="card">
+    <section class="section" data-page="people" data-section="former"><h2>Former members</h2><div class="card">
       <div class="row stack"><div class="help">Removed, or left the trip. They can’t sign in, but their expenses still count in everyone’s balances.</div></div>
       ${state.formerUsers.map((u) => `
         <div class="row member">${avatar(u)}<div class="grow"><div class="label">${esc(u.name)}</div><div class="help">Left ${ago(u.removedAt)}</div></div>
@@ -206,7 +267,7 @@ export function render() {
           <button class="btn small" data-bring-back="${u.id}">Bring back</button></div>`).join('')}
     </div></section>` : ''}
 
-    <section class="section"><h2>Places data</h2><div class="card">
+    <section class="section" data-page="data"><h2>Import and export</h2><div class="card">
       <div class="row"><div class="grow"><div class="label">Import places</div><div class="help">Google My Maps, links, KML, GeoJSON, GPX, CSV</div></div>
         <button class="btn small" data-import>Import</button></div>
       <div class="row"><div class="grow"><div class="label">Export a backup</div><div class="help">KML opens in Google My Maps and Google Earth.</div></div>
@@ -215,7 +276,7 @@ export function render() {
         <button class="btn small" data-export="expenses">CSV</button></div>
     </div></section>
     ${admin ? `
-    <section class="section" data-section="admin-expenses"><h2>Expenses (admins)</h2><div class="card">
+    <section class="section" data-page="data" data-section="admin-expenses"><h2>Expenses (admins)</h2><div class="card">
       <div class="row"><div class="grow"><div class="label">Clear all expenses</div><div class="help">Removes every expense and payment for everyone, so balances start from zero. Useful after test entries or mistakes. You can bring them back afterwards.</div></div>
         <button class="btn small danger" data-reset-expenses>Clear…</button></div>
       ${state.expenseReset ? `<div class="row"><div class="grow"><div class="label">Last cleared ${ago(state.expenseReset.at)}</div><div class="help">${state.expenseReset.count} expense${state.expenseReset.count === 1 ? '' : 's'}, by ${esc(state.expenseReset.by)}.</div></div>
@@ -223,22 +284,27 @@ export function render() {
     </div></section>
     ${androidAdminHtml()}` : ''}
 
-    <section class="section" data-section="activity"><h2>Recent activity</h2><div class="card">
+    <section class="section" data-page="activity" data-section="activity"><h2>Recent activity</h2><div class="card">
       <div class="row act-search"><label class="search-field">${icon('search', 'small')}<input type="search" class="input" data-act-q placeholder="Search activity" aria-label="Search activity" value="${esc(act.q)}" autocomplete="off" enterkeyhint="search"></label></div>
       <div data-act-list>${activityListHtml()}</div>
     </div></section>
 
-    <section class="section" data-section="changelog"><h2>Changelog</h2><div class="card changelog" data-changelog>
+    <section class="section" data-page="changelog" data-section="changelog"><h2>What’s new</h2><div class="card changelog" data-changelog>
       <div class="row"><div class="help">Loading…</div></div>
     </div></section>
 
-    <div class="about-row"><div class="grow"><div class="label">Tabi ${esc(state.config.version || '')}</div>
+    </div></div>
+    ${wide || !page ? `<div class="about-row"><div class="grow"><div class="label">Tabi ${esc(state.config.version || '')}</div>
       <div class="help num">Build ${esc((document.querySelector('meta[name=tabi-build]')?.content || '').split('-').pop())}${state.config.server ? `, from ${esc(state.config.server)}` : ''}${state.config.build && state.config.build !== document.querySelector('meta[name=tabi-build]')?.content ? ' <b>(an update is waiting)</b>' : ''}</div></div>
       <button class="btn small" data-hard-reload data-tip="Clears Tabi’s offline copy of the app and loads the newest version. Your data, saved maps and sign-in stay.">Reload app</button></div>
-    <p class="faint" style="font-size:12px;margin:0 20px 10px">Map data © OpenStreetMap contributors, tiles by OpenFreeMap / OpenMapTiles, search by Photon, <a href="https://open-meteo.com/" target="_blank" rel="noopener">weather data by Open-Meteo.com</a>. Directions open in Google Maps.</p>
+    <p class="faint" style="font-size:12px;margin:0 20px 10px">Map data © OpenStreetMap contributors, tiles by OpenFreeMap / OpenMapTiles, search by Photon, <a href="https://open-meteo.com/" target="_blank" rel="noopener">weather data by Open-Meteo.com</a>. Directions open in Google Maps.</p>` : ''}
   </div>`;
+  for (const x of el.querySelectorAll('.set-detail > .section')) x.hidden = x.dataset.page !== page;
+  el.querySelector('.set-detail > .section:not([hidden])')?.classList.add('first'); // the page's title already says what it is
 
   bind(el);
+  el.querySelectorAll('[data-page-open]').forEach((b) => { b.onclick = () => openSettingsPage(b.dataset.pageOpen); });
+  el.querySelector('[data-menu]')?.addEventListener('click', showMenu);
   mapCacheInfo().then((i) => {
     const t = el.querySelector('[data-cache-info]');
     if (t) t.textContent = i.entries
@@ -259,6 +325,7 @@ function bind(el) {
   q.oninput = onActivitySearch;
   q.onkeydown = (e) => { if (e.key === 'Escape' && q.value) { q.value = ''; onActivitySearch({ target: q }); } };
   renderActivityList();
+  el.querySelector('[data-keys]')?.addEventListener('click', async () => (await import('./main.js')).keysSheet());
   el.querySelector('[data-hard-reload]')?.addEventListener('click', () => hardReload());
   const changelog = el.querySelector('[data-changelog]');
   if (changelog) fillChangelog(changelog);
@@ -631,7 +698,7 @@ function memberSheet(id) {
   };
 }
 
-export function showSettings() { render(); }
+export function showSettings() { closePage?.(); closePage = null; page = ''; render(); root().scrollTop = 0; }
 
 async function devicesSheet() {
   const s = openSheet({ title: 'Signed-in devices', body: '<p class="hint">Loading…</p>' });

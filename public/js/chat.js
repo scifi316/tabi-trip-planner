@@ -231,7 +231,8 @@ function closeConvo({ quiet = false } = {}) {
 // Phones show the list or a conversation; computers show both. Keep the tab bar right when the window changes size.
 addEventListener('resize', debounce(() => { if (currentTab() === 'chat') $('#app').classList.toggle('chat-convo', !!openId && !wideScreen()); syncView(); }, 150));
 addEventListener('popstate', () => {
-  if (pushedHistory) { pushedHistory = false; if (openId && !wideScreen()) closeConvo(); }
+  // (not when Back only closed a card that was over the conversation)
+  if (pushedHistory && !history.state?.chat) { pushedHistory = false; if (openId && !wideScreen()) closeConvo(); }
 });
 
 function build() {
@@ -240,7 +241,6 @@ function build() {
       <aside class="chat-side" aria-label="Chats">
         <header class="page-head" data-head></header>
         <div class="chat-list" role="list" data-list></div>
-        <p class="chat-side-foot">${icon('users', 'small')}<span>Each subgroup gets its own chat, just for the people in it. Direct messages are just between the two of you.</span></p>
       </aside>
       <section class="convo" aria-label="Conversation">
         <header class="convo-head" data-chead></header>
@@ -273,7 +273,7 @@ function renderList() {
   if (!r?.firstElementChild) return;
   const total = state.chats.reduce((a, c) => a + (c.unread || 0), 0);
   const myGames = waitingOnMe();
-  r.querySelector('[data-head]').innerHTML = `${meButton()}<div class="grow"><h1>Chat</h1><div class="sub">${total ? `${total} unread` : state.conn === 'online' ? 'Everyone, your subgroups and direct messages' : 'Offline. Messages send when you reconnect'}</div></div>
+  r.querySelector('[data-head]').innerHTML = `${meButton()}<div class="grow"><h1>Chat</h1><div class="sub">${total ? `${total} unread` : state.conn === 'online' ? '' : 'Offline. Messages send when you reconnect'}</div></div>
     <button class="icon-btn games-btn" data-games-all aria-label="Games${myGames ? `: ${myGames} waiting for you` : ''}" data-tip="Games: Connect 4, pool, mini golf, Battleship and Temari">${icon('game')}${myGames ? `<span class="games-badge num">${myGames}</span>` : ''}</button>
     <button class="icon-btn" data-new-dm aria-label="New message" data-tip="Message someone directly">${icon('pencil')}</button>`;
   r.querySelector('[data-games-all]').onclick = () => openLobby('trip');

@@ -1,5 +1,6 @@
 // Small UI toolkit: escaping, icons, avatars, sheets, toasts, date helpers.
 import { attachSheetDrag } from './sheetdrag.js';
+import { openLayer } from './backstack.js';
 
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const icon = (name, cls = '') => `<svg class="i ${cls}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
@@ -184,6 +185,7 @@ export function openSheet({ title = '', sub = '', head = '', body = '', foot = '
       if (api.closed) return;
       api.closed = true;
       sheetStack = sheetStack.filter((s) => s !== api);
+      closed();
       drag.cancel();
       // Slide away from wherever a drag left it: the inline offset would otherwise win over .closing
       el.style.transform = '';
@@ -204,6 +206,7 @@ export function openSheet({ title = '', sub = '', head = '', body = '', foot = '
   const drag = attachSheetDrag(el, { onDismiss: () => api.close() });
 
   sheetStack.push(api);
+  const closed = openLayer(() => api.close()); // Back closes it (2.7.0)
   el.tabIndex = -1;
   if (!peek) setTimeout(() => (el.querySelector('[autofocus]') || el).focus({ preventScroll: true }), 50);
   return api;

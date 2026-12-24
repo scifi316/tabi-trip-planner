@@ -1423,7 +1423,6 @@ button.emoji-cell:hover { background: var(--surface-3); }
 .chat-row.unread time { color: var(--c-missed); font-weight: 600; }
 .chat-unread { min-width: 22px; height: 22px; padding: 0 7px; border-radius: 11px; background: var(--c-missed); color: #fff; font-size: 12px; font-weight: 700; line-height: 22px; text-align: center; }
 .chat-none { padding: 20px 16px; color: var(--ink-2); }
-.chat-side-foot { display: flex; gap: 8px; align-items: flex-start; margin: auto 0 0; padding: 18px 16px 16px; font-size: 12.5px; color: var(--ink-3); }
 
 .roundel {
   --c: var(--accent);
@@ -2108,3 +2107,51 @@ button.bs-ship.bad { background-color: var(--bs-hit); }
   .bs-place .btn { flex: none; }
   .bs-side { flex: 0 0 150px; flex-direction: column; gap: 8px; }
 }
+
+/* ---------- 2.7: tidier screens ---------- */
+/* Page headers: the title and the line under it stay on one line each */
+.page-head h1, .page-head .sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.page-head .sub:empty { display: none; }
+.page-head .btn { flex: none; }
+@media (max-width: 599px) { .page-head .btn .wide-only { display: none; } .page-head .btn:has(.wide-only) { padding: 0 10px; } }
+@media (max-width: 359px) { .page-head .not-tiny { display: none; } .page-head .btn:has(.not-tiny) { padding: 0 10px; } }
+.btn.notif-older { width: calc(100% - 20px); }
+/* Settings: a menu, and a page for each row */
+.set-menu .card { margin-bottom: 14px; }
+.set-row, .set-me { width: 100%; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.set-row + .set-row { border-top: 1px solid var(--line); }
+.set-row > .i:first-child { color: var(--accent); }
+.set-row .grow { font-weight: 500; }
+.set-row > .i:last-child, .set-me > .i:last-child { color: var(--ink-3); }
+.set-me .label, .set-me .help { display: block; }
+.set-now { max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; color: var(--ink-2); }
+.set-row:hover, .set-me:hover, .set-menu [aria-current] { background: var(--surface-2); }
+.set-row:focus-visible, .set-me:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; }
+.set-menu .card { overflow: hidden; }
+.set-menu[hidden], .set-detail[hidden], .set-detail > .section[hidden] { display: none; }
+.set-detail > .section.first > h2 { display: none; }
+@media (min-width: 900px) and (min-height: 521px) {
+  .screen-page > .page.set-page { max-width: 980px; }
+  .set-wrap { display: grid; grid-template-columns: 330px minmax(0, 1fr); align-items: start; }
+  .set-menu { position: sticky; top: 8px; }
+  .set-menu .set-row > .i:last-child, .set-menu .set-me > .i:last-child { visibility: hidden; }
+  .set-detail > .section.first > h2 { display: block; }
+}
+/* Cards: two main actions, then three smaller ones in a row */
+.links.three { grid-template-columns: repeat(3, 1fr); }
+.links:has(+ .links.three) { margin-bottom: 8px; }
+.links.three .btn { flex-direction: column; gap: 3px; padding: 8px 4px; font-size: 13px; }
+.friends-actions.three { display: grid; grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 1fr; }
+/* The expense form's less-used fields */
+.more { margin: 4px 0 14px; border-top: 1px solid var(--line); }
+.more summary { display: flex; align-items: center; gap: 8px; min-height: 48px; font-weight: 600; cursor: pointer; list-style: none; }
+.more summary::-webkit-details-marker { display: none; }
+.more summary .help { flex: 1; min-width: 0; font-weight: 400; font-size: 13px; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.more[open] > summary .i { transform: rotate(180deg); }
+.more[open] > summary .help { visibility: hidden; }
+/* New notifications: a gap between them, and the dot inside */
+.notif-item + .notif-item { margin-top: 3px; }
+.notif.unread::before { left: 3px; }
+.keys { margin: 0; } .keys > div { display: flex; align-items: center; gap: 14px; padding: 8px 0; }
+.keys dt { flex: 0 0 64px; } .keys dd { margin: 0; }
+.keys kbd { padding: 3px 9px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 7px; background: var(--surface-2); font: 600 13px/1.4 inherit; white-space: nowrap; }

@@ -43,8 +43,8 @@ const TOURS = {
     { sel: '#screen-money .chips', title: 'Private expenses', text: 'Mark an expense private and only the people in it can see it. Everything else is shared with the group.' },
   ],
   settings: [
-    { sel: '#screen-settings [data-section=location]', title: 'Location sharing', text: 'Off until you turn it on. For sharing while your phone is locked, set up the free OwnTracks app here.' },
-    { sel: '#screen-settings [data-section=offline]', title: 'Before you fly', text: 'Save maps on Wi-Fi so the places you planned still show up without a signal.' },
+    { sel: '#screen-settings [data-page-open=location]', title: 'Location sharing', text: 'Off until you turn it on. For sharing while your phone is locked, set up the free OwnTracks app here.' },
+    { sel: '#screen-settings [data-page-open=offline]', title: 'Before you fly', text: 'Save maps on Wi-Fi so the places you planned still show up without a signal.' },
   ],
 };
 

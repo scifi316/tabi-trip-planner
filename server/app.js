@@ -48,6 +48,23 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
     return `${VERSION}-${h.digest('hex').slice(0, 10)}`;
   })();
   const INDEX_FILE = path.join(root, 'public', 'index.html');
+  // The app's own modules, for index.html to ask for all at once (2.7.0). Without this a browser finds them
+  // a layer at a time (main.js, then what it imports, then what those import…), one round trip per layer.
+  // Everything main.js imports, plus the screens it loads straight after.
+  const PRELOADS = (() => {
+    const seen = new Set();
+    const visit = (url) => {
+      if (seen.has(url)) return;
+      seen.add(url);
+      if (url.startsWith('/vendor/')) return;
+      let src;
+      try { src = fs.readFileSync(path.join(root, 'public', url), 'utf8'); } catch { seen.delete(url); return; }
+      for (const m of src.matchAll(/^import\s(?:[^;'"]*?\sfrom\s)?['"]([./][^'"]+)['"]/gm)) visit(new URL(m[1], `http://x${url}`).pathname);
+      if (url === '/js/main.js') for (const m of src.matchAll(/loaded\.\w+ = import\(['"]([./][^'"]+)['"]\)/g)) visit(new URL(m[1], `http://x${url}`).pathname);
+    };
+    visit('/js/main.js');
+    return [...seen].map((u) => `<link rel="modulepreload" href="${u}">`).join('\n  ');
+  })();
 
   // Developer console: separate secret (DEV_KEY). Read-only views of the database, live locations,
   // OwnTracks traffic, outbound calls and server logs. It also lets the holder past the private-link gate.
@@ -446,6 +463,7 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
   ];
   const COMPRESSIBLE = new Set(['.html', '.js', '.mjs', '.css', '.json', '.svg', '.webmanifest']);
   const gzCache = new Map();
+  const etags = new Map(); // file and its time → ETag
 
   function send(res, status, body, headers = {}) {
     const isObj = typeof body === 'object' && !Buffer.isBuffer(body);
@@ -507,15 +525,24 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
         'Cache-Control': isVendor ? 'public, max-age=604800' : 'no-cache',
         Vary: 'Accept-Encoding',
         'X-Content-Type-Options': 'nosniff',
+        'X-Tabi-Build': BUILD, // which version of the app this file belongs to (sw.js never mixes two)
         ...(ext === '.html' ? { 'Referrer-Policy': 'same-origin', 'X-Frame-Options': 'DENY' } : {}),
         ...(rel === 'sw.js' ? { 'Service-Worker-Allowed': '/' } : {}),
         ...res._extraHeaders,
       };
       // The page is stamped with the build it belongs to (see BUILD).
-      const body = target === INDEX_FILE ? Buffer.from(fs.readFileSync(target, 'utf8').replace('{{BUILD}}', BUILD)) : null;
+      const body = target === INDEX_FILE ? Buffer.from(fs.readFileSync(target, 'utf8').replace('{{BUILD}}', BUILD).replace('{{PRELOAD}}', PRELOADS)) : null;
+      const st = fs.statSync(target);
+      const key = target + ':' + st.mtimeMs;
+      // A file the browser already has, unchanged: say so instead of sending it again (2.7.0)
+      let tag = etags.get(key);
+      if (!tag) { tag = `W/"${crypto.createHash('sha256').update(body || fs.readFileSync(target)).digest('base64url').slice(0, 22)}"`; etags.set(key, tag); }
+      headers.ETag = tag;
+      if (String(req.headers['if-none-match'] || '').split(',').some((x) => x.trim().replace(/^W\//, '') === tag.slice(2))) {
+        res.writeHead(304, headers);
+        return res.end();
+      }
       if (COMPRESSIBLE.has(ext) && /\bgzip\b/.test(req.headers['accept-encoding'] || '')) {
-        const st = fs.statSync(target);
-        const key = target + ':' + st.mtimeMs;
         let gz = gzCache.get(key);
         if (!gz) { gz = zlib.gzipSync(body || fs.readFileSync(target), { level: 9 }); gzCache.set(key, gz); }
         res.writeHead(200, { ...headers, 'Content-Encoding': 'gzip', 'Content-Length': gz.length });
@@ -534,7 +561,7 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
   function serveManifest(req, res) {
     const m = JSON.parse(fs.readFileSync(path.join(root, 'public/manifest.webmanifest'), 'utf8'));
     if (auth.gateEnabled) m.start_url = `/?gate=${auth.gateToken}`;
-    res.writeHead(200, { 'Content-Type': MIME['.webmanifest'], 'Cache-Control': 'no-cache', ...res._extraHeaders });
+    res.writeHead(200, { 'Content-Type': MIME['.webmanifest'], 'Cache-Control': 'no-cache', 'X-Tabi-Build': BUILD, ...res._extraHeaders });
     res.end(JSON.stringify(m));
   }
 
@@ -719,7 +746,7 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
           return res.end();
         }
         if (!isDev(req)) return send(res, 404, 'Not found');
-        res.writeHead(200, { 'Content-Type': MIME['.html'], 'Cache-Control': 'no-store', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer', ...res._extraHeaders });
+        res.writeHead(200, { 'Content-Type': MIME['.html'], 'Cache-Control': 'no-store', 'X-Tabi-Build': BUILD, 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer', ...res._extraHeaders });
         return res.end(fs.readFileSync(path.join(root, 'public/dev.html')));
       }
       if (p.startsWith('/api/dev/')) {

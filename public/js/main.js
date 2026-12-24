@@ -99,7 +99,7 @@ function accountSheet() {
     if (r.ok === false) { toast(r.error); e.target.checked = !e.target.checked; }
   };
   s.el.querySelector('[data-go-settings]').onclick = () => { s.close(); go('settings'); };
-  s.el.querySelector('[data-notif-settings]').onclick = () => { s.close(); go('settings').then(() => $('#screen-settings [data-section=notifications]')?.scrollIntoView({ block: 'start' })); };
+  s.el.querySelector('[data-notif-settings]').onclick = () => { s.close(); go('settings').then(async () => (await loaded.settings).openSettingsPage('notifications')); };
   s.el.querySelector('[data-photo]').onclick = () => openPhotoEditor();
   s.el.querySelector('[data-notif-clear]').onclick = () => clearAll();
   pushNudgeHtml().then((h) => { if (h && !s.closed) { s.el.querySelector('.notif-head').insertAdjacentHTML('beforebegin', h); bindPushNudge(s.el); } });
@@ -141,9 +141,28 @@ async function go(tab) {
   if (tab === 'chat') (await loaded.chat).showChat();
   maybeStartTour(tab);
   refreshMeButtons();
-  if (!(tab === 'chat' && location.hash.startsWith('#chat'))) history.replaceState(null, '', tab === 'map' ? '/' : `/#${tab}`);
+  if (!(tab === 'chat' && location.hash.startsWith('#chat'))) history.replaceState(history.state?.layer ? history.state : null, '', urlOf(tab));
 }
+const urlOf = (tab) => (tab === 'map' ? '/' : `/#${tab}`);
+// Back closed a card (backstack.js) and landed on an older entry: its address is where that card was opened from
+addEventListener('popstate', () => { if (started && !history.state?.chat) history.replaceState(history.state, '', urlOf(current)); });
 export const currentTab = () => current;
+
+// ---------- keyboard shortcuts, for computers (2.7.0) ----------
+const KEYS = [['/', 'Search for a place'], ['A', 'Add places'], ['E', 'Add an expense'], ['1 to 6', 'Map, Itinerary, Chat, Money, Settings, Notifications'], ['Esc', 'Close what’s open'], ['?', 'Show these shortcuts']];
+export const keysSheet = () => openSheet({ title: 'Keyboard shortcuts', body: `<dl class="keys">${KEYS.map(([k, what]) => `<div><dt><kbd>${k}</kbd></dt><dd>${what}</dd></div>`).join('')}</dl>` });
+document.addEventListener('keydown', (e) => {
+  if (!started || $('#app').hidden || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.repeat || e.isComposing) return;
+  if (e.target.closest?.('input, textarea, select, [contenteditable]') || document.querySelector('.sheet:not(.closing):not(.peek), .tour')) return;
+  const tab = ['map', 'itinerary', 'chat', 'money', 'settings', 'notifications'][+e.key - 1];
+  const act = tab ? () => go(tab) : {
+    '/': async () => { await go('map'); $('#search-input').focus(); },
+    a: async () => (await import('./add.js')).openImport(),
+    e: async () => (await loaded.money).openExpense(),
+    '?': keysSheet,
+  }[e.key.toLowerCase()];
+  if (act) { e.preventDefault(); act(); }
+});
 on('go', go);
 
 // The red count on the Chat tab: unread messages across your chats.
