@@ -173,12 +173,13 @@ function playerHtml(g, id) {
   return `<div class="g-player${turn ? ' turn' : ''}${won ? ' won' : ''}"><span class="disc ${pieceOf(g, id)}"></span>${avatar(u)}<span class="g-who"><b>${esc(who(id))}</b>${turn ? '<span class="g-tag">To play</span>' : won ? '<span class="g-tag">Won</span>' : ''}</span></div>`;
 }
 
+// Resign sits by the X, out of the board's way (2.8)
+const resignHtml = (g) => (g.status === 'active' && isPlayer(g) ? `<button class="icon-btn g-resign" data-resign aria-label="Resign" data-tip="Resign this game">${icon('flag')}</button>` : '');
 function actionsHtml(g) {
   const me = meId();
   const p = isPlayer(g);
   if (g.status === 'invited' && g.players[1] === me) return '<button class="btn" data-decline>No thanks</button><button class="btn primary" data-accept>Play</button>';
   if (g.status === 'invited' && g.players[0] === me) return '<button class="btn" data-cancel>Take back challenge</button>';
-  if (g.status === 'active' && p) return '<button class="btn" data-resign>Resign</button>';
   if (g.status === 'over' && p) {
     const re = g.rematchId && state.games.get(g.rematchId);
     if (re && re.status === 'invited' && re.players[1] === me) {
@@ -200,7 +201,7 @@ export function openGame(id) {
   if (sheet && !sheet.closed) sheet.close();
   sheetId = g.id; shownMoves = -1;
   sheet = openSheet({ className: `game-sheet${g.kind === 'pool' ? ' pool' : g.kind === 'golf' ? ' golf' : g.kind === 'bs' ? ' bs' : ''}`, onClose: () => { stopAim(); poolView?.destroy(); poolView = null; golfView?.destroy(); golfView = null; bsBoard = null; sheet = null; sheetId = null; syncView(); } });
-  sheet.body.addEventListener('click', onSheetClick);
+  sheet.el.addEventListener('click', onSheetClick);
   sheet.body.addEventListener('keydown', onBoardKey);
   renderSheet();
   syncView();
@@ -212,7 +213,7 @@ function sideHtml(g) {
   const watching = !isPlayer(g);
   return `<div class="g-players">${playerHtml(g, g.first)}${playerHtml(g, second(g))}</div>
         <p class="g-status ${tone(g)}" role="status" aria-live="polite">${esc(statusText(g))}${watching && g.status === 'active' ? ' <span class="g-live">Live</span>' : ''}</p>
-        ${watching ? '<p class="help">You’re watching. Only the two players can move.</p>' : g.status === 'active' && !myTurn(g) && !g.pending ? '<p class="help">You’ll get a notification when it’s your turn, if you leave this screen.</p>' : ''}
+        ${watching ? '<p class="help">You’re watching. Only the two players can move.</p>' : ''}
         <div class="g-actions">${actionsHtml(g)}</div>`;
 }
 
@@ -232,7 +233,7 @@ const scorecardHtml = (g) => scorecard(golfNow(g), [g.first, second(g)].map((id)
 // Mini golf keeps its canvas between updates too (a putt may be playing back)
 function renderGolf(g) {
   const watching = !isPlayer(g);
-  sheet.setHead(`<div class="grow"><h2>${esc(gameName(g))}</h2><div class="sub">${esc(first(g.players[0]))} and ${esc(first(g.players[1]))}, in ${esc(chatName(g.chat))} · ${golfNow(g).course.length} holes${watching ? ' · watching' : ''}</div></div>`);
+  sheet.setHead(`<div class="grow"><h2>${esc(gameName(g))}</h2><div class="sub">${esc(first(g.players[0]))} and ${esc(first(g.players[1]))}, in ${esc(chatName(g.chat))} · ${golfNow(g).course.length} holes${watching ? ' · watching' : ''}</div></div>${resignHtml(g)}`);
   if (!golfView || golfView.gameId !== g.id) {
     golfView?.destroy();
     sheet.body.innerHTML = `<div class="game-wrap golf"><div class="game-side"></div><div class="game-board golf-board"></div><div class="golf-score"></div></div>`;
@@ -259,7 +260,7 @@ const bsDrafts = new Map();
 const draftOf = (g) => { if (!bsDrafts.has(g.id)) bsDrafts.set(g.id, bs.randomFleet()); return bsDrafts.get(g.id); };
 function renderBattle(g) {
   const watching = !isPlayer(g), s = bsNow(g), me = playerNo(g, meId());
-  sheet.setHead(`<div class="grow"><h2>${esc(gameName(g))}</h2><div class="sub">${esc(first(g.players[0]))} and ${esc(first(g.players[1]))}, in ${esc(chatName(g.chat))}${watching ? ' · watching' : ''}</div></div>`);
+  sheet.setHead(`<div class="grow"><h2>${esc(gameName(g))}</h2><div class="sub">${esc(first(g.players[0]))} and ${esc(first(g.players[1]))}, in ${esc(chatName(g.chat))}${watching ? ' · watching' : ''}</div></div>${resignHtml(g)}`);
   if (!bsBoard) {
     sheet.body.innerHTML = '<div class="game-wrap bs"><div class="game-side"></div><div class="game-board bs-board"></div></div>';
     const el = sheet.body.querySelector('.bs-board');
@@ -302,7 +303,7 @@ function onBattleKey(e, g) {
 // Pool keeps its canvas between updates (a shot may be playing back); only the words around it change
 function renderPool(g) {
   const watching = !isPlayer(g);
-  sheet.setHead(`<div class="grow"><h2>${esc(gameName(g))}</h2><div class="sub">${esc(first(g.players[0]))} and ${esc(first(g.players[1]))}, in ${esc(chatName(g.chat))}${watching ? ' · watching' : ''}</div></div>`);
+  sheet.setHead(`<div class="grow"><h2>${esc(gameName(g))}</h2><div class="sub">${esc(first(g.players[0]))} and ${esc(first(g.players[1]))}, in ${esc(chatName(g.chat))}${watching ? ' · watching' : ''}</div></div>${resignHtml(g)}`);
   if (!poolView || poolView.gameId !== g.id) {
     poolView?.destroy();
     sheet.body.innerHTML = `<div class="game-wrap pool"><div class="game-side"></div><div class="game-board pool-board"></div></div>`;
@@ -381,7 +382,7 @@ function renderSheet() {
   const drop = shownMoves >= 0 && n === shownMoves + 1 ? s.last : -1; // animate only the newest piece, not a whole resync
   shownMoves = n;
   const watching = !isPlayer(g);
-  sheet.setHead(`<div class="grow"><h2>${esc(gameName(g))}</h2><div class="sub">${esc(first(g.players[0]))} and ${esc(first(g.players[1]))}, in ${esc(chatName(g.chat))}${watching ? ' · watching' : ''}</div></div>`);
+  sheet.setHead(`<div class="grow"><h2>${esc(gameName(g))}</h2><div class="sub">${esc(first(g.players[0]))} and ${esc(first(g.players[1]))}, in ${esc(chatName(g.chat))}${watching ? ' · watching' : ''}</div></div>${resignHtml(g)}`);
   sheet.body.innerHTML = `<div class="game-wrap">
       <div class="game-side">${sideHtml(g)}</div>
       <div class="game-board">${boardHtml(g, { drop })}</div>
@@ -480,7 +481,7 @@ export const gamesIn = (chat) => [...state.games.values()].filter((g) => !chat |
 function rowHtml(g) {
   const btn = g.status === 'invited' && g.players[1] === meId() ? 'Answer' : myTurn(g) ? 'Play' : g.status === 'active' && !isPlayer(g) ? 'Watch' : 'Open';
   return `<button class="g-row ${tone(g)}" data-open="${g.id}">${boardHtml(g, { mini: true })}
-    <span class="grow"><b>${esc(pairing(g))}</b><span class="g-row-status">${esc(statusText(g))}</span></span>
+    <span class="grow"><b>${esc(gameName(g))} <span class="g-row-vs">${esc(isPlayer(g) ? `vs ${first(other(g, meId()))}` : pairing(g))}</span></b><span class="g-row-status">${esc(statusText(g))}</span></span>
     <span class="g-row-btn">${btn}</span></button>`;
 }
 
@@ -497,17 +498,19 @@ function renderLobby() {
   const results = list.filter((g) => g.status === 'over').slice(0, 12);
   const others = (c?.members || []).filter((id) => id !== meId()).map(userById).filter(Boolean).sort((a, b) => a.name.localeCompare(b.name));
   const online = new Set(state.online || []);
+  const section = ([title, gs]) => `<section class="g-sec"><h3>${title}</h3>${gs.map(rowHtml).join('')}</section>`;
   lobby.body.innerHTML = `
+    ${picking || !groups[0][1].length ? '' : section(groups[0])}
     <section class="g-new">
       ${picking ? `<h3>Who do you want to play ${PLAY_WITH[picking] || 'this'} with?</h3>
         ${pickList(picking, others, online)}
         <button class="btn" data-pick-cancel>Cancel</button>`
-      : `<h3>Challenge someone to</h3><div class="g-kinds">${Object.entries(NAMES).map(([k, n]) => `<button class="btn primary" data-pick="${k}" ${others.length ? '' : 'disabled'}>${icon('game')}${n}</button>`).join('')}</div>`}
+      : `<h3>New game</h3>${tilesHtml(others)}${others.length ? '' : '<p class="help">Two-player games need someone else in this chat.</p>'}`}
     </section>
-    ${groups.filter(([, gs]) => gs.length).map(([title, gs]) => `<section class="g-sec"><h3>${title}</h3>${gs.map(rowHtml).join('')}</section>`).join('')}
+    ${picking ? '' : groups.slice(1).filter(([, gs]) => gs.length).map(section).join('')}
     ${picking ? '' : standingsHtml(chat)}
     ${picking ? '' : soloHtml()}
-    ${results.length ? `<section class="g-sec"><h3>Recent results</h3><ul class="g-results">${results.map((g) => `<li><button data-open="${g.id}"><span class="grow">${esc(resultLine(g))}</span><time>${esc(ago(g.endedAt || g.updatedAt))}</time></button></li>`).join('')}</ul></section>` : ''}
+    ${!picking && results.length ? `<section class="g-sec"><h3>Recent results</h3><ul class="g-results">${results.map((g) => `<li><button data-open="${g.id}"><span class="grow">${esc(resultLine(g))} <span class="g-row-vs">at ${esc(gameName(g))}</span></span><time>${esc(ago(g.endedAt || g.updatedAt))}</time></button></li>`).join('')}</ul></section>` : ''}
     ${!list.length && !picking ? '<p class="help g-empty">No games here yet. Challenge someone, and everyone in this chat can watch.</p>' : ''}
     ${picking ? '' : '<p class="g-check"><button class="btn ghost small" data-pool-check>Check pool on this phone</button></p>'}`;
 }
@@ -528,8 +531,8 @@ async function onLobbyClick(e) {
   const st = e.target.closest('[data-st-kind]');
   if (st) { standingsKind = st.dataset.stKind; return renderLobby(); }
   if (e.target.closest('[data-st-more]')) { standingsAll = !standingsAll; return renderLobby(); }
-  const pick = e.target.closest('[data-pick]');
-  if (pick) { picking = pick.dataset.pick || 'c4'; return renderLobby(); }
+  const pick = e.target.closest('[data-kind]');
+  if (pick) { picking = pick.dataset.kind; renderLobby(); lobby.body.scrollTop = 0; return; }
   if (e.target.closest('[data-pick-cancel]')) { picking = false; return renderLobby(); }
   if (e.target.closest('[data-pool-check]')) return (await import('./poolcheck.js')).openPoolCheck();
   if (e.target.closest('[data-temari]')) { lobby.close(); return openTemari(); }
@@ -576,19 +579,13 @@ function standingsHtml(chat) {
   </section>`;
 }
 
-// One-player games: Temari and mini golf, each with my best and the top of its trip leaderboard
+// One-player games' trip leaderboards. The games themselves start from the tiles.
 function soloHtml() {
-  const list = state.solo?.temari || [], golfs = state.solo?.golf || [];
-  const mine = list.find((r) => r.userId === meId()), myGolf = golfs.find((r) => r.userId === meId());
+  const t = state.solo?.temari?.length, g = state.solo?.golf?.length;
+  if (!t && !g) return '';
   return `<section class="g-sec g-solo"><h3>On your own</h3>
-    <div class="g-solo-row"><span class="tm-icon" aria-hidden="true"></span>
-      <span class="grow"><b>Temari</b><span class="g-row-status">${mine ? `Your best: ${mine.best.toLocaleString('en-US')}${list[0]?.userId === meId() ? ', the trip record' : ''}` : 'Clear the chain of thread balls before it reaches the torii.'}</span></span>
-      <button class="btn primary small" data-temari>${icon('play')}Play</button></div>
-    ${list.length ? `<details class="g-solo-board"><summary>Temari leaderboard</summary>${temariBoard(10)}</details>` : ''}
-    <div class="g-solo-row"><span class="golf-icon" aria-hidden="true"></span>
-      <span class="grow"><b>Mini golf</b><span class="g-row-status">${myGolf ? `Your best: ${parWords(myGolf.best)} over ${myGolf.level} holes${golfs[0]?.userId === meId() ? ', the trip record' : ''}` : '3 or 4 holes picked at random, scored against par.'}</span></span>
-      <button class="btn primary small" data-golf-solo>${icon('play')}Play</button></div>
-    ${golfs.length ? `<details class="g-solo-board"><summary>Mini golf leaderboard</summary>${golfBoardHtml(10)}</details>` : ''}
+    ${t ? `<details class="g-solo-board"><summary>Temari leaderboard</summary>${temariBoard(10)}</details>` : ''}
+    ${g ? `<details class="g-solo-board"><summary>Mini golf leaderboard</summary>${golfBoardHtml(10)}</details>` : ''}
   </section>`;
 }
 
@@ -606,7 +603,7 @@ export function golfBoardHtml(n = 10) {
 let soloGolf = null; // { sheet, view, g, sent }
 export function openGolfSolo() {
   if (soloGolf?.sheet && !soloGolf.sheet.closed) soloGolf.sheet.close();
-  const sh = openSheet({ title: 'Mini golf', sub: 'On your own: 3 or 4 holes picked at random. Your best goes on the trip leaderboard.', className: 'game-sheet golf golf-solo', onClose: () => { soloGolf?.view?.destroy(); soloGolf = null; } });
+  const sh = openSheet({ title: 'Mini golf', sub: 'On your own', className: 'game-sheet golf golf-solo', onClose: () => { soloGolf?.view?.destroy(); soloGolf = null; } });
   soloGolf = { sheet: sh, view: null, g: null, sent: false };
   sh.body.addEventListener('click', (e) => { if (e.target.closest('[data-solo-again]')) newSoloRound(); });
   newSoloRound();
@@ -674,16 +671,22 @@ function renderPicker() {
       <button class="btn" data-back>Back</button></section>`;
     return;
   }
-  const best = (state.solo?.temari || []).find((r) => r.userId === meId())?.best;
-  picker.body.innerHTML = `<div class="g-tiles">
-      <button class="g-tile" data-kind="c4" ${others.length ? '' : 'disabled'}><span class="g-tile-art c4" aria-hidden="true"><i></i><i></i><i></i><i></i></span><b>Connect 4</b><span>Two players</span></button>
-      <button class="g-tile" data-kind="pool" ${others.length ? '' : 'disabled'}><span class="g-tile-art pool" aria-hidden="true"><i></i></span><b>Pool</b><span>Two players</span></button>
-      <button class="g-tile" data-kind="golf"><span class="g-tile-art golf" aria-hidden="true"><i></i></span><b>Mini golf</b><span>${others.length ? 'Two players, or on your own' : 'On your own'}</span></button>
-      <button class="g-tile" data-kind="bs" ${others.length ? '' : 'disabled'}><span class="g-tile-art bs" aria-hidden="true"><i></i></span><b>Battleship</b><span>Two players</span></button>
-      <button class="g-tile" data-temari><span class="g-tile-art temari" aria-hidden="true"></span><b>Temari</b><span>${best ? `Your best ${best.toLocaleString('en-US')}` : 'On your own'}</span></button>
-    </div>
-    ${others.length ? '' : '<p class="help">Two-player games need someone else in this chat.</p>'}
-    <button class="btn ghost g-all" data-all>${icon('game')}All games in this chat${waitingOnMe(pickerChat) ? ` <span class="games-badge num">${waitingOnMe(pickerChat)}</span>` : ''}</button>`;
+  const n = waitingOnMe(pickerChat);
+  picker.body.innerHTML = tilesHtml(others, `<button class="g-tile" data-all><span class="g-tile-art all" aria-hidden="true">${icon('game')}</span><b>All games</b><span>${n ? 'Your turn' : 'Turns and scores'}</span>${n ? `<span class="games-badge num">${n}</span>` : ''}</button>`)
+    + (others.length ? '' : '<p class="help">Two-player games need someone else in this chat.</p>');
+}
+// Every game as a tile, in both menus (2.8). `extra`: one more tile at the end.
+function tilesHtml(others, extra = '') {
+  const best = (state.solo?.temari || []).find((r) => r.userId === meId())?.best, off = others.length ? '' : 'disabled';
+  const tile = (attr, art, name, sub, inner = '<i></i>') => `<button class="g-tile" ${attr}><span class="g-tile-art ${art}" aria-hidden="true">${inner}</span><b>${name}</b><span>${sub}</span></button>`;
+  return `<div class="g-tiles">
+      ${tile(`data-kind="c4" ${off}`, 'c4', 'Connect 4', '2 players', '<i></i><i></i><i></i><i></i>')}
+      ${tile(`data-kind="pool" ${off}`, 'pool', 'Pool', '2 players')}
+      ${tile(`data-kind="bs" ${off}`, 'bs', 'Battleship', '2 players')}
+      ${tile('data-kind="golf"', 'golf', 'Mini golf', others.length ? '1 or 2 players' : '1 player')}
+      ${tile('data-temari', 'temari', 'Temari', best ? `Best ${best.toLocaleString('en-US')}` : '1 player', '')}
+      ${extra}
+    </div>`;
 }
 function onPickerClick(e) {
   if (e.target.closest('[data-golf-solo]')) { picker.close(); return openGolfSolo(); }

@@ -44,7 +44,18 @@ export function applyTheme() {
   const t = localStorage.getItem('tabi.theme') || 'system';
   const dark = t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  applyPalette();
   emit('theme');
+}
+// 2.8: which colours, on this device. Tabi's own unless one is picked; each has a light and a dark set (app.css).
+export const PALETTES = { '': 'Tabi', sakura: 'Sakura', momiji: 'Momiji', yuzu: 'Yuzu', matcha: 'Matcha', umi: 'Umi', fuji: 'Fuji', sumi: 'Sumi' };
+export const palette = () => { const p = localStorage.getItem('tabi.palette') || ''; return p in PALETTES ? p : ''; };
+export function applyPalette() {
+  const p = palette(), html = document.documentElement;
+  if (p) html.dataset.palette = p; else delete html.dataset.palette;
+  // The phone's status bar, and the window's frame on a computer, match
+  const bg = getComputedStyle(html).getPropertyValue('--bg').trim();
+  if (bg) $$('meta[name=theme-color]').forEach((m) => { m.content = bg; });
 }
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
 

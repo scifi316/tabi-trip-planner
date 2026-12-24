@@ -687,6 +687,7 @@ function renderFriends() {
     fm.el.classList.toggle('stale', stale);
     const ug = groupOf(u.id);
     fm.el.innerHTML = `<div class="bubble" style="background:${cssColor(u.color)}${ug ? `;border-color:${cssColor(ug.color)}` : ''}">${esc(initials(u.name))}${u.avatar ? `<img src="${esc(u.avatar)}" alt="" onerror="this.remove()">` : ''}</div><div class="tail"></div><div class="label">${esc(u.name)}${stale ? ` <span class="faint">${ago(loc.ts)}</span>` : ''}</div>`;
+    if (Date.now() - loc.ts > 12 * 3600e3) continue; // not seen today: on the map and in Friends, without a chip (2.8)
     chips.push(`<button class="friend-chip ${stale ? 'stale' : ''}" data-friend="${u.id}">${avatar(u)}<span>${esc(u.name)}</span><span class="age">${ago(loc.ts)}</span></button>`);
   }
   for (const [id, fm] of friendMarkers) if (!seen.has(id)) { fm.marker.remove(); friendMarkers.delete(id); }
@@ -868,7 +869,7 @@ export function renderStrip() {
       ${stops.map((s, k) => `<button class="rail-stop" data-id="${s.place.id}" data-state="${k === nextIdx && stripDay >= t ? 'next' : s.state}"
           aria-label="${k + 1}. ${esc(s.place.name)}, ${s.state === 'todo' ? 'to visit' : s.state}" title="${esc(s.place.name)}">
           <span class="station sm" data-state="${s.state === 'todo' ? (k === nextIdx ? 'next' : '') : s.state}" ${s.place.groupId && groupById(s.place.groupId) ? `style="--ring:${esc(groupById(s.place.groupId).color)}"` : ''}>${s.state === 'visited' ? '✓' : k + 1}</span></button>`).join('')}
-    </div></div>` : `<div class="strip-empty">No confirmed stops for this day yet. <button data-plan>Plan it</button></div>`}`;
+    </div></div>` : `<div class="strip-empty">Nothing confirmed yet. <button data-plan>Plan it</button></div>`}`;
 
   el.querySelector('[data-prev]').onclick = () => emit('strip-day', days[i - 1]);
   el.querySelector('[data-next]').onclick = () => emit('strip-day', days[i + 1]);
@@ -1029,7 +1030,6 @@ function setupControls() {
     } catch (e) { toast(e.message); }
   };
   $('#ctl-fit').onclick = () => fitAll();
-  $('#ctl-people').onclick = () => fitFriends();
   $('#fab-add').onclick = () => openImport();
   const pop = $('#layers-pop');
   $('#ctl-layers').onclick = (e) => {
@@ -1037,12 +1037,15 @@ function setupControls() {
     if (!pop.hidden) return hideLayers();
     const rows = ['confirmed', 'maybe', 'suggested', 'visited', 'missed', 'skipped', 'vetoed', ...(state.me?.isAdmin ? ['removed'] : [])];
     const sat = satelliteOn();
-    pop.innerHTML = `<h4>Map</h4><div class="seg" role="group" style="margin:0 4px 4px">
+    // Only the kinds there are places of, and any that's been switched off
+    const count = {};
+    for (const p of state.places.values()) { const k = p.removedAt ? 'removed' : effectiveStatus(p); count[k] = (count[k] || 0) + 1; }
+    pop.innerHTML = `<div class="seg" role="group" aria-label="Map or satellite">
         <button data-basemap="map" aria-pressed="${!sat}">Map</button><button data-basemap="satellite" aria-pressed="${sat}">Satellite</button></div>
       ${sat ? '<div class="help" style="margin:2px 8px 6px">Photos need a connection: they aren\'t saved for offline use.</div>' : ''}
-      <h4 style="margin-top:10px">Show on map</h4>${rows.map((s) => `
-      <label class="check-row"><input type="checkbox" data-s="${s}" ${visible[s] ? 'checked' : ''}><span class="place-dot" style="--dot:${STATUS[s].color};width:12px;height:12px;border-width:2px"></span>${STATUS[s].label}</label>`).join('')}
-      <label class="check-row" style="border-top:1px solid var(--line);margin-top:4px;padding-top:10px"><input type="checkbox" data-s="onlyDay" ${visible.onlyDay ? 'checked' : ''}>Only the selected day</label>`;
+      ${rows.filter((s) => count[s]).map((s) => `
+      <label class="check-row"><input type="checkbox" data-s="${s}" ${visible[s] ? 'checked' : ''}><span class="place-dot" style="--dot:${STATUS[s].color};width:12px;height:12px;border-width:2px"></span>${STATUS[s].label}<span class="n num">${count[s]}</span></label>`).join('')}
+      <label class="check-row only"><input type="checkbox" data-s="onlyDay" ${visible.onlyDay ? 'checked' : ''}>Only the selected day</label>`;
     pop.hidden = false;
     $('#ctl-layers').setAttribute('aria-expanded', 'true');
     pop.querySelectorAll('[data-basemap]').forEach((b) => b.onclick = (ev) => {

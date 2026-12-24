@@ -24,6 +24,8 @@
       var t = localStorage.getItem('tabi.theme') || 'system';
       var dark = t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
       document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+      var p = localStorage.getItem('tabi.palette');
+      if (p) document.documentElement.dataset.palette = p;
     })();
   </script>
 </head>
@@ -53,7 +55,6 @@
         <div class="map-controls">
           <button class="ctl" id="ctl-locate" aria-label="Show my location. Tap again to follow you." aria-pressed="false"
                   data-tip="Show my location. Tap again, or tap your picture on the map, to follow you as you move."><svg class="i"><use href="#i-locate"/></svg></button>
-          <button class="ctl" id="ctl-people" aria-label="Show everyone sharing their location" data-tip="Show everyone who’s sharing their location"><svg class="i"><use href="#i-users"/></svg></button>
           <button class="ctl" id="ctl-fit" aria-label="Fit all places" data-tip="Zoom to fit all the places on the map"><svg class="i"><use href="#i-fit"/></svg></button>
           <button class="ctl" id="ctl-layers" aria-label="Choose which places to show" aria-expanded="false" data-tip="Choose which places show on the map (confirmed, maybe, vetoed…)"><svg class="i"><use href="#i-layers"/></svg></button>
         </div>

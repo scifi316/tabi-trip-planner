@@ -252,8 +252,8 @@ export function createTemariView(root, { onEnd, seed } = {}) {
   function showIntro() {
     paused = true;
     over.innerHTML = `<div class="tm-card"><h3>Temari</h3>
-      <p>A chain of temari is rolling towards the torii. Shoot balls into it from the daruma: three or more of a colour together come off.</p>
-      <p class="help">Touch the board to aim and let go to shoot. Tap the daruma to swap to the next ball.</p>
+      <p>Stop the chain before it reaches the torii: three or more of a colour together come off.</p>
+      <p class="help">Touch to aim, let go to shoot. Tap the daruma to swap balls.</p>
       <button class="btn primary" data-go>${icon('play')}Play</button></div>`;
     over.hidden = false;
     over.querySelector('[data-go]')?.focus?.({ preventScroll: true });
@@ -356,7 +356,7 @@ export function boardHtml(n = 10) {
 let sheet = null, view = null;
 export function openTemari() {
   if (sheet && !sheet.closed) sheet.close();
-  sheet = openSheet({ title: 'Temari', sub: 'One player. Your best goes on the trip leaderboard.', className: 'game-sheet temari-sheet', onClose: () => { view?.destroy(); view = null; sheet = null; } });
+  sheet = openSheet({ title: 'Temari', sub: 'On your own', className: 'game-sheet temari-sheet', onClose: () => { view?.destroy(); view = null; sheet = null; } });
   view = createTemariView(sheet.body, {
     onEnd: async ({ score, level }) => {
       if (!score) return null;
