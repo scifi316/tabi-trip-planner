@@ -62,7 +62,7 @@ export function createGolfView(root, { onShoot, onAim, onSettle, name = (p) => `
     const vh = window.visualViewport?.height || innerHeight;
     const wide = matchMedia('(min-width: 640px) and (orientation: landscape)').matches;
     const key = G.sloped(G.holeOf(s)) ? (wide ? 24 : 38) : 0;      // room for the key under a hole with slopes
-    const hAvail = Math.max(240, vh - (wide ? 215 : 340) - key); // wide: the players sit beside the course
+    const hAvail = Math.max(240, vh - (wide ? 215 : 300) - key); // wide: the players sit beside the course
     const cw = Math.floor(Math.min(w, (hAvail * G.W) / G.H, 460));
     const dpr = Math.min(3, window.devicePixelRatio || 1);
     const hole = `${s.hole}:${s.course[s.hole]}`;
@@ -373,7 +373,7 @@ export function createGolfView(root, { onShoot, onAim, onSettle, name = (p) => `
     const key = G.sloped(hole) ? keyText(hole) : '';
     if (keyEl.innerHTML !== key) keyEl.innerHTML = key;
     keyEl.hidden = !key;
-    helpEl.textContent = G.over(s) ? '' : canShoot() ? 'Drag back from anywhere, then let go to putt. Let go where you started to cancel.' : !g || g.status !== 'active' ? '' : '';
+    helpEl.textContent = G.over(s) ? '' : canShoot() && s.strokes[(info?.me || 1) - 1].reduce((a, n) => a + (n || 0), 0) < 3 ? 'Drag back anywhere and let go to putt.' : ''; // only while it's new
   }
 
   // ---------- from the game ----------

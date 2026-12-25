@@ -157,9 +157,9 @@ test('a travel card hours away waits as a pill while a meet-up banner is open on
 });
 
 // ---------- 2.0.1: the Games sheet and chat dates, found on an iPhone running 2.0 ----------
-test('the Games sheet\'s challenge buttons wrap onto a second line instead of running off the edge', () => {
-  assert.match(css, /\.g-kinds \{ display: flex; flex-wrap: wrap; gap: 8px; \}/, 'three games since mini golf: Mini golf was cut off on phones');
-  assert.match(css, /\.g-kinds \.btn \{ flex: 1 1 auto; min-width: 0; \}/);
+test('the games fit across a phone: three equal tiles a row, in both menus (2.8; before that, buttons that wrapped)', () => {
+  assert.match(css, /\.g-tiles \{ grid-template-columns: repeat\(3, minmax\(0, 1fr\)\); gap: 8px; \}/, 'minmax(0, …): a long name can\'t push a tile off the edge');
+  assert.equal(read('public/js/games.js').match(/tilesHtml\(others/g).length, 3, 'one set of tiles: defined once, used by both menus');
 });
 
 test('scrolling back through a chat, only the day you\'re reading shows its date at the top', () => {

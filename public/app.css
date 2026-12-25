@@ -68,6 +68,24 @@
   --scrim: rgba(0, 0, 0, .5);
 }
 
+/* ---------- 2.8: colours to choose from (Settings, Appearance) ----------
+   Each has a light and a dark set, and only changes backgrounds, text and the accent: a place's status, money owed and
+   the games keep their own colours. No data-palette is Tabi's own indigo. test/palettes.test.mjs checks they're readable. */
+[data-theme="light"][data-palette="sakura"] { --bg: #F7F0F2; --surface: #FEFDFD; --surface-2: #EFE4E7; --surface-3: #E5D7DB; --ink: #1E1518; --ink-2: #6B575D; --ink-3: #98868B; --line: #DECED3; --accent: #993352; --accent-ink: #FFFFFF; --accent-soft: #F5DBE3; }
+[data-theme="dark"][data-palette="sakura"] { --bg: #1A1114; --surface: #251A1E; --surface-2: #322429; --surface-3: #3E2E32; --ink: #F0EBEC; --ink-2: #B7A4A9; --ink-3: #847176; --line: #46353A; --accent: #E292AA; --accent-ink: #1A1114; --accent-soft: #492731; }
+[data-theme="light"][data-palette="momiji"] { --bg: #F7F2F0; --surface: #FEFDFD; --surface-2: #EFE7E4; --surface-3: #E5DAD7; --ink: #1E1815; --ink-2: #6B5C57; --ink-3: #988B86; --line: #DED2CE; --accent: #9B4627; --accent-ink: #FFFFFF; --accent-soft: #F5E2DB; }
+[data-theme="dark"][data-palette="momiji"] { --bg: #1A1411; --surface: #251D1A; --surface-2: #322824; --surface-3: #3E322E; --ink: #F0ECEB; --ink-2: #B7A9A4; --ink-3: #847671; --line: #463935; --accent: #E4A38B; --accent-ink: #1A1411; --accent-soft: #493027; }
+[data-theme="light"][data-palette="yuzu"] { --bg: #F7F5F0; --surface: #FEFEFD; --surface-2: #EFECE4; --surface-3: #E5E1D7; --ink: #1E1B15; --ink-2: #6B6557; --ink-3: #959183; --line: #DEDACE; --accent: #795F15; --accent-ink: #FFFFFF; --accent-soft: #F5EEDB; }
+[data-theme="dark"][data-palette="yuzu"] { --bg: #1A1811; --surface: #25221A; --surface-2: #322F24; --surface-3: #3E392E; --ink: #F0EEEB; --ink-2: #B7B2A4; --ink-3: #847F71; --line: #464135; --accent: #E4CC8B; --accent-ink: #1A1811; --accent-soft: #494027; }
+[data-theme="light"][data-palette="matcha"] { --bg: #F3F7F0; --surface: #FDFEFD; --surface-2: #E8EFE4; --surface-3: #DCE5D7; --ink: #181E15; --ink-2: #5E6B57; --ink-3: #879380; --line: #D4DECE; --accent: #476D31; --accent-ink: #FFFFFF; --accent-soft: #E5F5DB; }
+[data-theme="dark"][data-palette="matcha"] { --bg: #151A11; --surface: #1E251A; --surface-2: #2A3224; --surface-3: #333E2E; --ink: #ECF0EB; --ink-2: #ABB7A4; --ink-3: #788471; --line: #3B4635; --accent: #B0D49B; --accent-ink: #151A11; --accent-soft: #344927; }
+[data-theme="light"][data-palette="umi"] { --bg: #F0F6F7; --surface: #FDFEFE; --surface-2: #E4EDEF; --surface-3: #D7E3E5; --ink: #151C1E; --ink-2: #57686B; --ink-3: #839395; --line: #CEDCDE; --accent: #1F6E7A; --accent-ink: #FFFFFF; --accent-soft: #DBF1F5; }
+[data-theme="dark"][data-palette="umi"] { --bg: #11191A; --surface: #1A2425; --surface-2: #243032; --surface-3: #2E3B3E; --ink: #EBEFF0; --ink-2: #A4B5B7; --ink-3: #718284; --line: #354346; --accent: #94D2DB; --accent-ink: #11191A; --accent-soft: #274449; }
+[data-theme="light"][data-palette="fuji"] { --bg: #F3F0F7; --surface: #FDFDFE; --surface-2: #E8E4EF; --surface-3: #DCD7E5; --ink: #19151E; --ink-2: #5F576B; --ink-3: #8D8698; --line: #D5CEDE; --accent: #5E3F8D; --accent-ink: #FFFFFF; --accent-soft: #E6DBF5; }
+[data-theme="dark"][data-palette="fuji"] { --bg: #15111A; --surface: #1F1A25; --surface-2: #2A2432; --surface-3: #342E3E; --ink: #EDEBF0; --ink-2: #ABA4B7; --ink-3: #787184; --line: #3B3546; --accent: #B997ED; --accent-ink: #15111A; --accent-soft: #352749; }
+[data-theme="light"][data-palette="sumi"] { --bg: #F4F4F4; --surface: #FFFFFF; --surface-2: #E9E9E9; --surface-3: #DEDEDE; --ink: #1A1A1A; --ink-2: #616161; --ink-3: #8F8F8F; --line: #D6D6D6; --accent: #1C1C1C; --accent-ink: #FFFFFF; --accent-soft: #E6E6E6; }
+[data-theme="dark"][data-palette="sumi"] { --bg: #000000; --surface: #101010; --surface-2: #1B1B1B; --surface-3: #262626; --ink: #EDEDED; --ink-2: #ADADAD; --ink-3: #7A7A7A; --line: #303030; --accent: #ECECEC; --accent-ink: #000000; --accent-soft: #2E2E2E; }
+
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
 /* iOS enlarges text in landscape unless a page opts out, and in a home-screen app it doesn't always shrink it
@@ -1760,7 +1778,7 @@ button.c4-col:not([disabled]):hover .c4-cell.next, button.c4-col:focus-visible .
 .game-sheet .sheet-body { padding-top: 4px; }
 .game-wrap { display: flex; flex-direction: column; gap: 12px; }
 .game-board { display: flex; justify-content: center; }
-.game-board .c4-board { width: min(100%, 440px, calc((88dvh - 290px) * 7 / 6)); min-width: 238px; }
+.game-board .c4-board { width: min(100%, 440px, calc((88dvh - 245px) * 7 / 6)); min-width: 238px; }
 .g-players { display: flex; gap: 8px; }
 .g-player { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 14px; background: var(--surface-2); border: 2px solid transparent; }
 .g-player > .disc { width: 14px; height: 14px; flex: none; }
@@ -1791,7 +1809,7 @@ button.c4-col:not([disabled]):hover .c4-cell.next, button.c4-col:focus-visible .
   .game-board { flex: 0 1 calc((100dvh - var(--safe-t) - var(--safe-b) - 118px) * 7 / 6); min-width: 0; }
   .game-board .c4-board { width: 100%; min-width: 0; }
 }
-@media (min-width: 900px) { .game-board .c4-board { width: min(100%, calc((100dvh - 330px) * 7 / 6)); } }
+@media (min-width: 900px) { .game-board .c4-board { width: min(100%, calc((100dvh - 285px) * 7 / 6)); } }
 
 /* The games list for a chat */
 .g-new { margin: 4px 0 14px; }
@@ -1826,9 +1844,6 @@ button.c4-col:not([disabled]):hover .c4-cell.next, button.c4-col:focus-visible .
 /* ---------- pool (1.9): the table is a canvas (poolview.js) ---------- */
 .pool-mini { display: block; width: 58px; flex: none; border-radius: 5px; }
 .game-card .pool-mini { margin-top: 2px; }
-/* Three games since mini golf: they wrap onto a second line on phones rather than run off the edge (2.0.1) */
-.g-kinds { display: flex; flex-wrap: wrap; gap: 8px; }
-.g-kinds .btn { flex: 1 1 auto; min-width: 0; }
 .g-check { margin: 4px 0 0; text-align: center; }
 .friend-play { display: flex; gap: 8px; }
 .friend-play .btn { flex: 1; }
@@ -1919,7 +1934,7 @@ button.c4-col:not([disabled]):hover .c4-cell.next, button.c4-col:focus-visible .
 .g-tile { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 12px 6px 10px; border: 0; border-radius: 16px; background: var(--surface-2); color: inherit; font-size: 14px; text-align: center; }
 .g-tile:hover:not([disabled]) { box-shadow: inset 0 0 0 2px var(--accent); }
 .g-tile[disabled] { opacity: .45; }
-.g-tile > span:last-child { font-size: 12px; color: var(--ink-2); }
+.g-tile > b + span { font-size: 12px; color: var(--ink-2); }
 .g-tile-art { display: grid; place-items: center; width: 56px; height: 56px; margin-bottom: 4px; border-radius: 14px; }
 .g-tile-art.c4 { grid-template-columns: repeat(2, 16px); gap: 4px; place-content: center; background: #2f5fc4; }
 .g-tile-art.c4 i { width: 16px; height: 16px; border-radius: 50%; background: #e5382e; }
@@ -2059,7 +2074,7 @@ button.c4-col:not([disabled]):hover .c4-cell.next, button.c4-col:focus-visible .
 .bs-board { flex-direction: column; align-items: center; gap: 14px; width: 100%; }
 .bs-board[hidden] { display: none; }
 .bs-board h3 { margin: 0 0 6px; font-size: 13px; font-weight: 700; color: var(--ink-2); }
-.bs-main { width: min(100%, 420px, calc(100dvh - 330px)); min-width: min(100%, 270px); }
+.bs-main { width: min(100%, 420px, calc(100dvh - 290px)); min-width: min(100%, 270px); }
 .bs-sea { position: relative; display: grid; grid-template-columns: repeat(10, 1fr); aspect-ratio: 1; border-radius: 8px; background: var(--bs-sea) linear-gradient(var(--bs-line) 1px, transparent 1px) 0 0 / 10% 10%; background-image: linear-gradient(var(--bs-line) 1px, transparent 1px), linear-gradient(90deg, var(--bs-line) 1px, transparent 1px); background-size: 10% 10%; box-shadow: 0 0 0 1px var(--bs-line); user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .bs-cell { position: relative; min-width: 0; min-height: 0; padding: 0; border: 0; background: none; touch-action: manipulation; }
 button.bs-cell { cursor: crosshair; }
@@ -2155,3 +2170,38 @@ button.bs-ship.bad { background-color: var(--bs-hit); }
 .keys { margin: 0; } .keys > div { display: flex; align-items: center; gap: 14px; padding: 8px 0; }
 .keys dt { flex: 0 0 64px; } .keys dd { margin: 0; }
 .keys kbd { padding: 3px 9px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 7px; background: var(--surface-2); font: 600 13px/1.4 inherit; white-space: nowrap; }
+
+/* ---------- 2.8: tidier map and games ---------- */
+/* Map: Home and the taxi card are one pill, and the row fades out where it scrolls under the buttons */
+.friend-row { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); padding-right: 28px; }
+.home-chip:has(+ .driver-chip) { border-radius: 17px 0 0 17px; padding-right: 8px; margin-right: -5px; }
+.driver-chip { border-radius: 0 17px 17px 0; border-left: 1px solid var(--line); padding-right: 8px; }
+.driver-chip .i { margin-left: 5px; }
+.strip-group { box-shadow: none; }
+.layers-pop .seg { margin: 0 0 6px; }
+.check-row .n { margin-left: auto; font-size: 13px; color: var(--ink-3); }
+.check-row.only { border-top: 1px solid var(--line); border-radius: 0; margin-top: 4px; padding-top: 10px; }
+/* Games: the same tiles in both menus; each row says which game it is; Resign is by the X */
+.g-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.g-tile { padding: 10px 4px 9px; }
+.g-tile b { font-size: 13.5px; white-space: nowrap; }
+.g-tile-art { width: 48px; height: 48px; }
+.g-tile-art.c4 { grid-template-columns: repeat(2, 14px); } .g-tile-art.c4 i { width: 14px; height: 14px; }
+.g-tile-art.all { background: var(--accent-soft); color: var(--accent); }
+.g-tile { position: relative; }
+.g-tile .games-badge { top: 6px; right: 6px; }
+.g-row .grow { flex: 1; }
+.g-row > .bs-mini, .g-row > .c4-board, .g-row > .pool-mini { flex: none; }
+.g-row-vs { font-weight: 400; color: var(--ink-2); }
+.g-row-btn { flex: none; padding: 6px 12px; border-radius: 99px; background: var(--surface-2); color: var(--ink); }
+.g-row.go .g-row-btn { background: var(--accent); color: var(--accent-ink); }
+.sheet-head .g-resign { color: var(--ink-2); }
+.game-side { row-gap: 8px; }
+/* Colours to choose from, each shown in its own colours */
+.palettes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
+.palette { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 4px 8px; border: 2px solid var(--line); border-radius: 14px; background: var(--bg); color: var(--ink); font-size: 12.5px; font-weight: 600; }
+.palette i { position: relative; width: 38px; height: 26px; border-radius: 8px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
+.palette i::before { content: ''; position: absolute; left: 6px; top: 6px; width: 14px; height: 14px; border-radius: 50%; background: var(--accent); }
+.palette i::after { content: ''; position: absolute; right: 5px; top: 8px; width: 8px; height: 10px; border-block: 3px solid var(--ink-2); }
+.palette[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+.palette:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }

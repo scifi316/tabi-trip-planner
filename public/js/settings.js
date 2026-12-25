@@ -5,7 +5,7 @@ import { openLayer } from './backstack.js';
 import { deviceSending, syncWatcher, isWatching, requestWake } from './location.js';
 import { planPack, downloadPack, mapCacheInfo, clearMapCache, noteStopsPackDone } from './offline.js';
 import { openImport } from './add.js';
-import { meButton, applyTheme, hardReload } from './main.js';
+import { meButton, applyTheme, applyPalette, palette, PALETTES, hardReload } from './main.js';
 import { resetTours, maybeStartTour } from './tour.js';
 import { openGroups } from './groups.js';
 import { getMap } from './map.js';
@@ -118,7 +118,7 @@ function menuHtml(me, tr, admin) {
     <div class="card">
       ${menuRow('location', 'locate', me.shareLocation ? 'On' : 'Off')}
       ${menuRow('notifications', 'bell')}
-      ${menuRow('look', 'settings', theme)}
+      ${menuRow('look', 'settings', palette() ? `${PALETTES[palette()]}, ${theme.toLowerCase()}` : theme)}
       ${menuRow('offline', 'download', download ? 'Saving…' : '')}
     </div>
     <div class="card">
@@ -202,6 +202,8 @@ export function render() {
 
     <section class="section" data-page="look"><h2>Appearance</h2><div class="card">
       <div class="row stack"><div class="label" style="margin-bottom:8px">Theme</div>${seg('themepick', theme, [['system', 'Match phone'], ['light', 'Light'], ['dark', 'Dark']])}</div>
+      <div class="row stack"><div class="label">Colours</div><div class="help">On this device. Each has a light and a dark version.</div>
+        <div class="palettes" role="group" aria-label="Colours">${Object.entries(PALETTES).map(([k, n]) => `<button class="palette" data-theme="${document.documentElement.dataset.theme}" data-palette="${k}" data-palette-pick="${k}" aria-pressed="${palette() === k}"><i aria-hidden="true"></i>${n}</button>`).join('')}</div></div>
       <div class="row stack"><div class="label" style="margin-bottom:8px">Map labels</div>${seg('labels', labels, [['both', 'Both'], ['en', 'English'], ['ja', '日本語']])}</div>
       <div class="row"><div class="grow"><div class="label">Tips</div><div class="help">Replay the short tours of each screen.</div></div><button class="btn small" data-tips>Show tips again</button></div>
       ${matchMedia('(pointer: fine)').matches ? '<div class="row"><div class="grow"><div class="label">Keyboard shortcuts</div><div class="help">Press ? anywhere to see them.</div></div><button class="btn small" data-keys>Show</button></div>' : ''}
@@ -372,6 +374,7 @@ function bind(el) {
   el.querySelector('[data-restore-expenses]')?.addEventListener('click', () => restoreExpenses(state.expenseReset));
 
   el.querySelectorAll('[data-themepick]').forEach((b) => b.onclick = () => { localStorage.setItem('tabi.theme', b.dataset.themepick); applyTheme(); render(); });
+  el.querySelectorAll('[data-palette-pick]').forEach((b) => b.onclick = () => { if (b.dataset.palettePick) localStorage.setItem('tabi.palette', b.dataset.palettePick); else localStorage.removeItem('tabi.palette'); applyPalette(); render(); });
   el.querySelectorAll('[data-labels]').forEach((b) => b.onclick = () => { localStorage.setItem('tabi.labels', b.dataset.labels); emit('labels'); render(); });
 
   el.querySelectorAll('[data-dl]').forEach((b) => b.onclick = () => startDownload(b.dataset.dl));

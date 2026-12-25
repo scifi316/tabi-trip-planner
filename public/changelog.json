@@ -2,6 +2,19 @@
   "about": "What's new in Tabi, newest first. Every release that changes package.json's version adds an entry here in the same pull request (test/changelog.test.mjs checks). Write changes for the people using the app, one short sentence each.",
   "releases": [
     {
+      "version": "2.8.0",
+      "date": "2026-12-24",
+      "tickets": [
+        "TA-79"
+      ],
+      "changes": [
+        "Pick your colours: Sakura, Momiji, Yuzu, Matcha, Umi, Fuji or Sumi, each in light and dark. In Settings, under Appearance. Tabi's own colours stay the default.",
+        "Tidier games: bigger boards with Resign by the X, one set of game tiles, and each game in the list says which one it is and whose turn.",
+        "Tidier map: fewer buttons and chips, and the layers menu lists only the kinds of places you have, with how many.",
+        "Fixed: Temari's Play button was cut off on small phones."
+      ]
+    },
+    {
       "version": "2.7.0",
       "date": "2026-12-24",
       "tickets": [
