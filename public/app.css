@@ -2205,3 +2205,24 @@ button.bs-ship.bad { background-color: var(--bs-hit); }
 .palette i::after { content: ''; position: absolute; right: 5px; top: 8px; width: 8px; height: 10px; border-block: 3px solid var(--ink-2); }
 .palette[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
 .palette:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+/* ---------- 2.9: opening hours ---------- */
+.hours { margin: 0 0 14px; padding: 0 12px; border-radius: 12px; background: var(--surface-2); }
+.hours.none, .hours summary { display: flex; align-items: center; gap: 10px; min-height: 46px; }
+.hours.none { color: var(--ink-2); font-size: 14px; }
+.hours summary { cursor: pointer; list-style: none; padding: 6px 0; }
+.hours summary::-webkit-details-marker { display: none; }
+.hours .grow { flex: 1; min-width: 0; }
+.hours summary b, .hours summary .help { display: block; }
+.hours .help { font-size: 13px; color: var(--ink-2); font-weight: 400; }
+.hours[open] > summary > .i:last-child { transform: rotate(180deg); }
+.hours.warn { background: color-mix(in srgb, var(--danger) 12%, var(--surface)); }
+.hours.warn summary b, .hours.warn summary > .i:first-child, .shut { color: var(--danger); }
+.shut { font-weight: 600; }
+.hours table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.hours th { padding: 4px 8px 4px 0; text-align: left; font-weight: 400; white-space: nowrap; vertical-align: top; }
+.hours td { padding: 4px 0; text-align: right; font-variant-numeric: tabular-nums; }
+.hours tr.on > * { font-weight: 700; }
+.hours p.help { margin: 8px 0 0; }
+.hours-foot { display: flex; align-items: center; gap: 10px; padding: 10px 0 12px; }
+.chips.wrap { flex-wrap: wrap; }

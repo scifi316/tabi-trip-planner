@@ -9,6 +9,7 @@ import { meButton } from './main.js';
 import { legLinesHtml, openLeg } from './legs.js';
 import { photosOn, canAddOn, openDayPhotos, openViewer, openAlbum } from './photos.js';
 import { weatherLine, bindWeather } from './weather.js';
+import { parseHours, hoursWarning } from './hours.js';
 
 const root = () => document.getElementById('screen-itinerary');
 let day = 'all';     // 'all' | 'none' | YYYY-MM-DD
@@ -167,7 +168,10 @@ function itemHtml(p, { stops, index, reorder, count }) {
   const lead = stopIdx >= 0
     ? `<span class="station sm" data-state="${stops[stopIdx].state === 'todo' ? '' : stops[stopIdx].state}">${stopIdx + 1}</span>`
     : `<span class="dot" style="--dot:${STATUS[eff].color}"></span>`;
+  // Planned for when it's shut (2.9): only for what's still ahead
+  const shut = p.hours && p.day && p.day >= today() && !['visited', 'skipped', 'vetoed'].includes(p.status) && !p.removedAt ? hoursWarning(parseHours(p.hours), p.day, p.time) : '';
   const meta = [
+    shut ? `<span class="shut">${icon('clock')}${esc(shut)}</span>` : '',
     p.time ? `<span class="num">${icon('clock')}${esc(p.time)}</span>` : '',
     day === 'all' || stopIdx < 0 ? `<span>${esc(STATUS[eff].label)}</span>` : '',
     p.groupId && groupById(p.groupId) ? `<span class="group-tag" style="--g:${esc(groupById(p.groupId).color)}">${esc(groupById(p.groupId).name)}</span>` : '',

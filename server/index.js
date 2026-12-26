@@ -122,7 +122,7 @@ async function main() {
   const blobs = createBlobStore(DATA_DIR, s3, { cold, db, env, log });
   if (cold) log(`[storage] files: this disk, then R2, then ${cold.name} (old full-size pictures move there; everything is copied there)`);
   if (HA_ON) { heartbeatRole = 'leader'; heartbeat(); }
-  app = createApp({ db, blobs, root: ROOT, dataDir: DATA_DIR, env, getHealth: () => ({ ...(ha ? ha.status() : { role: 'single', node: NODE }), version: VERSION, servers }) });
+  app = createApp({ db, blobs, root: ROOT, dataDir: DATA_DIR, env, lookupHours: true, getHealth: () => ({ ...(ha ? ha.status() : { role: 'single', node: NODE }), version: VERSION, servers }) });
   await new Promise((r) => app.server.listen(PORT, r));
   log(`Tabi is running on http://localhost:${PORT} (data: ${DATA_DIR}${HA_ON ? `, ${NODE} is leader` : ''})`);
   if (app.userCount() === 0) log('No trip yet: open the app in a browser to create it.');

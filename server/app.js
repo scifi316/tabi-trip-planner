@@ -13,6 +13,8 @@ import { devPush, devRecent, devSubscribe, startedAt } from './devlog.js';
 import { cleanExpense, CURRENCIES, rateAfterSwitch, rateFromBase } from './money.js';
 import { createNotifier, prefsOf, cleanPrefs, NOTIFY_KINDS } from './notify.js';
 import { createMeetups } from './meetups.js';
+import { createHours } from './hours.js';
+import { parseHours } from '../public/js/hours.js';
 import { readiness, summary as readySummary, cleanReport } from './ready.js';
 import { imageSize } from './images.js';
 import { createPusher } from './push.js';
@@ -22,7 +24,7 @@ import { createSolo } from './solo.js';
 import { APK_MAX, appInfo, assetLinks } from './apk.js';
 import { COLORS, isColor } from './colors.js';
 
-export function createApp({ db, blobs, root, dataDir = '', env = process.env, getHealth = () => ({}) }) {
+export function createApp({ lookupHours = false, db, blobs, root, dataDir = '', env = process.env, getHealth = () => ({}) }) {
   const TRUST_PROXY = /^(1|true|yes)$/i.test(env.TRUST_PROXY || '');
   const CONFIG = {
     styleLight: env.MAP_STYLE_LIGHT || 'https://tiles.openfreemap.org/styles/liberty',
@@ -356,6 +358,7 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
       status: p.status, day: p.day, time: p.time, sort: p.sort, groupId: p.group_id || null,
       createdBy: p.created_by, createdAt: p.created_at, updatedBy: p.updated_by, updatedAt: p.updated_at,
       removedAt: p.removed_at || null, removedBy: p.removed_by || null, votes,
+      hours: p.hours || null, hoursSrc: p.hours_src || null,
     };
   }
   const getPlace = (id) => { const p = db.prepare('SELECT * FROM places WHERE id = ?').get(id); return p ? placeRow(p) : null; };
@@ -1683,6 +1686,10 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
   const readyTimerAll = setInterval(readyChanged, 5 * 60e3);
   const meetupTimer = setInterval(() => { try { meetups.tick(); } catch (e) { console.error('[meetups]', e); } }, +env.MEETUP_TICK_MS || 20e3);
   meetupTimer.unref();
+  // Opening hours for places that don't have them yet (2.9). Only the real server looks them up (index.js), not tests.
+  const hours = createHours({ db, now, ua: UA, url: env.OVERPASS_URL || undefined, onChange: (ids) => broadcastPlaces(ids.map(getPlace).filter(Boolean)) });
+  const hoursTimer = lookupHours && !/^(0|off|no|false)$/i.test(env.HOURS_LOOKUP || '') ? setInterval(() => hours.tick(), 60e3) : null;
+  hoursTimer?.unref();
   readyTimerAll.unref();
   purge.unref();
 
@@ -1708,8 +1715,12 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
     if ('day' in d) { const v = d.day || null; if (!isDay(v)) fail('Day must look like 2026-03-14'); p.day = v; }
     if ('time' in d) { const v = d.time || null; if (!isTime(v)) fail('Time must look like 14:30'); p.time = v; }
     if ('sort' in d) p.sort = Number.isFinite(+d.sort) ? +d.sort : 0;
+    // Opening hours someone typed in (2.9). Empty: forget them and look them up again.
+    if ('hours' in d) { const h = str(d.hours, 400) || null; if (h && !parseHours(h)) fail('Those opening hours don’t make sense. Check the times.'); p.hours = h; p.hours_src = h ? 'user' : null; p.hours_at = null; }
     if ('groupId' in d) { const g = d.groupId || null; if (g && !groupExists(g)) fail('That subgroup no longer exists.'); p.group_id = g; }
     if (!Number.isFinite(p.lat) || !Number.isFinite(p.lng) || Math.abs(p.lat) > 90 || Math.abs(p.lng) > 180) fail('That place has no valid location');
+    // Moved or renamed: hours that were looked up may be another place's
+    if (existing.id && p.hours_src !== 'user' && (p.name !== existing.name || p.lat !== existing.lat || p.lng !== existing.lng)) { p.hours = null; p.hours_src = null; p.hours_at = null; }
     return p;
   }
 
@@ -1895,8 +1906,8 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
         if (row.removed_at && !user.is_admin) fail('That place was removed. An admin can bring it back.'); // #56
         const patch = d.patch || {};
         const p = cleanPlace(patch, row);
-        db.prepare('UPDATE places SET name=?, lat=?, lng=?, address=?, notes=?, url=?, layer=?, status=?, day=?, time=?, sort=?, group_id=?, updated_by=?, updated_at=? WHERE id=?')
-          .run(p.name, p.lat, p.lng, p.address ?? null, p.notes ?? null, p.url ?? null, p.layer ?? null, p.status, p.day ?? null, p.time ?? null, p.sort, p.group_id ?? null, user.id, now(), d.id);
+        db.prepare('UPDATE places SET name=?, lat=?, lng=?, address=?, notes=?, url=?, layer=?, status=?, day=?, time=?, sort=?, group_id=?, hours=?, hours_src=?, hours_at=?, updated_by=?, updated_at=? WHERE id=?')
+          .run(p.name, p.lat, p.lng, p.address ?? null, p.notes ?? null, p.url ?? null, p.layer ?? null, p.status, p.day ?? null, p.time ?? null, p.sort, p.group_id ?? null, p.hours ?? null, p.hours_src ?? null, p.hours_at ?? null, user.id, now(), d.id);
         if (patch.status && patch.status !== row.status) {
           if (row.status === 'vetoed') db.prepare("DELETE FROM votes WHERE place_id = ? AND value = 'veto'").run(d.id);
           logActivity(user.id, `${user.name} ${STATUS_WORDS[patch.status]} ${p.name}`);
@@ -2633,9 +2644,10 @@ export function createApp({ db, blobs, root, dataDir = '', env = process.env, ge
   return {
     server,
     userCount,
-    close() { for (const c of clients) c.ws.terminate(); clearInterval(heartbeat); clearInterval(purge); clearInterval(reminderTimer); clearInterval(readyTimerAll); clearInterval(meetupTimer); clearTimeout(readyTimer); clearTimeout(upkeepFirst); clearInterval(upkeepTimer); blobs.flushReads?.(); return new Promise((r) => server.close(r)); },
+    close() { for (const c of clients) c.ws.terminate(); clearInterval(heartbeat); clearInterval(purge); clearInterval(reminderTimer); clearInterval(hoursTimer); clearInterval(readyTimerAll); clearInterval(meetupTimer); clearTimeout(readyTimer); clearTimeout(upkeepFirst); clearInterval(upkeepTimer); blobs.flushReads?.(); return new Promise((r) => server.close(r)); },
     photoReminder, // for tests
     meetupTick: () => meetups.tick(), // for tests
+    hoursTick: () => hours.tick(),
     dropOrphanReceipts, // for tests
   };
 }

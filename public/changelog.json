@@ -2,6 +2,18 @@
   "about": "What's new in Tabi, newest first. Every release that changes package.json's version adds an entry here in the same pull request (test/changelog.test.mjs checks). Write changes for the people using the app, one short sentence each.",
   "releases": [
     {
+      "version": "2.9.0",
+      "date": "2026-12-26",
+      "tickets": [
+        "TA-80"
+      ],
+      "changes": [
+        "Opening hours on each place, looked up from OpenStreetMap where it has them. Tap them to see the whole week.",
+        "A warning, on the place and in the itinerary, when a stop is planned for a day or time it's closed, public holidays in Japan included.",
+        "Hours missing or wrong? Anyone can add or change them on the place."
+      ]
+    },
+    {
       "version": "2.8.0",
       "date": "2026-12-24",
       "tickets": [
