@@ -18,7 +18,7 @@ export function dmPair(chat) {
 }
 export const isKlipyMedia = (u) => { try { const x = new URL(u); return x.protocol === 'https:' && /^static\d*\.klipy\.com$/.test(x.hostname); } catch { return false; } };
 
-export function createChat({ db, now = Date.now, nameOf, activeUsers, membersOf, subgroupName, sendToUsers, notifier, isReaction, viewersOf, meetupCard = () => null, log = () => {} }) {
+export function createChat({ db, now = Date.now, nameOf, activeUsers, membersOf, subgroupName, sendToUsers, notifier, isReaction, viewersOf, meetupCard = () => null, pollCard = () => null, log = () => {} }) {
   const fail = (msg) => { throw Object.assign(new Error(msg), { expose: true }); };
 
   // ---- who can see what ----
@@ -58,6 +58,7 @@ export function createChat({ db, now = Date.now, nameOf, activeUsers, membersOf,
       reactions: reacts[r.id] || {},
       ...(r.kind === 'meetup' ? { meetup: meetupCard(r.meetup_id) } : {}),
       ...(r.kind === 'game' ? { game: r.game_id } : {}),
+      ...(r.kind === 'poll' ? { poll: pollCard(r.poll_id) } : {}),
     };
   const outMany = (rows) => { const re = reactionsOf(rows.map((r) => r.id)); return rows.map((r) => rowOut(r, re)); };
   const getRow = (id) => db.prepare('SELECT * FROM chat_messages WHERE id = ?').get(+id);
@@ -175,7 +176,17 @@ export function createChat({ db, now = Date.now, nameOf, activeUsers, membersOf,
     sendChatList(who);
     return id;
   }
-  // Show a changed meet-up (new time, cancelled, over) on its card
+  // A poll's card (2.10): polls send their own notifications. Older versions of the app show its question.
+  function postPoll(user, chat, pollId, text) {
+    const id = Number(db.prepare('INSERT INTO chat_messages(chat, user_id, kind, text, poll_id, created_at) VALUES(?, ?, \'poll\', ?, ?, ?)')
+      .run(chat, user.id, String(text).slice(0, 200), pollId, now()).lastInsertRowid);
+    db.prepare('INSERT INTO chat_reads(user_id, chat, last_id) VALUES(?, ?, ?) ON CONFLICT(user_id, chat) DO UPDATE SET last_id = MAX(last_id, excluded.last_id)').run(user.id, chat, id);
+    const who = members(chat);
+    sendToUsers(who, { t: 'chat', m: outMany([getRow(id)])[0] });
+    sendChatList(who);
+    return id;
+  }
+  // Show a changed meet-up or poll (new time, votes, over) on its card
   function refresh(id) {
     const r = getRow(id);
     if (r && !r.deleted_at) sendToUsers(members(r.chat), { t: 'chat.update', m: outMany([r])[0] });
@@ -256,5 +267,5 @@ export function createChat({ db, now = Date.now, nameOf, activeUsers, membersOf,
   const mediaBytes = () => db.prepare('SELECT COALESCE(SUM(bytes), 0) n FROM chat_messages WHERE deleted_at IS NULL').get().n;
   const stats = () => db.prepare('SELECT COUNT(*) n, SUM(kind = \'photo\') photos, SUM(kind = \'gif\') gifs, COUNT(DISTINCT chat) chats FROM chat_messages WHERE deleted_at IS NULL').get();
 
-  return { members, canSee, chatName, whereFor, dmOther, listFor, sendChatList, post, postMeetup, postSolo, refresh, postCard, history, remove, react, markRead, canSeeFile, mediaBytes, stats, findMentions };
+  return { members, canSee, chatName, whereFor, dmOther, listFor, sendChatList, post, postMeetup, postPoll, postSolo, refresh, postCard, history, remove, react, markRead, canSeeFile, mediaBytes, stats, findMentions };
 }

@@ -2,6 +2,18 @@
   "about": "What's new in Tabi, newest first. Every release that changes package.json's version adds an entry here in the same pull request (test/changelog.test.mjs checks). Write changes for the people using the app, one short sentence each.",
   "releases": [
     {
+      "version": "2.10.0",
+      "date": "2026-12-26",
+      "tickets": [
+        "TA-81"
+      ],
+      "changes": [
+        "Polls: ask the group something in any chat, like where to eat tonight. Tap the poll button at the top of a chat.",
+        "Type the options or pick from the trip's places, and choose when it closes. Anyone in the chat can vote and add options.",
+        "You're told about new polls, when one is about to close without your vote, and the result. There's a switch for it in Settings, Notifications."
+      ]
+    },
+    {
       "version": "2.9.0",
       "date": "2026-12-26",
       "tickets": [

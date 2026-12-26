@@ -258,7 +258,7 @@ function flushOutbox() {
 
 // Ops that change shared data go through the outbox so they survive being offline.
 const QUEUED = new Set(['place.add', 'place.bulk', 'place.update', 'place.delete', 'place.vote', 'place.reorder',
-  'expense.save', 'expense.delete', 'group.save', 'group.member', 'group.delete', 'chat.send', 'game.move', 'solo.score']);
+  'expense.save', 'expense.delete', 'group.save', 'group.member', 'group.delete', 'chat.send', 'game.move', 'solo.score', 'poll.vote']);
 
 export function op(name, data = {}) {
   const id = Math.random().toString(36).slice(2) + Date.now().toString(36);
@@ -421,6 +421,17 @@ function applyLocal(name, d) {
       box.list.push({ id: 0, clientId: d.clientId, chat: d.chat, by: meId, kind: d.gif ? 'gif' : 'text', text: d.gif ? d.gif.title || '' : String(d.text || '').trim(),
         replyTo: d.replyTo || null, at: now, mentions: [], reactions: {}, media: d.gif ? { url: d.gif.url, mp4: d.gif.mp4, w: d.gif.w, h: d.gif.h } : null, pending: true });
       emit('chat', { local: true });
+      persistSoon();
+      return;
+    }
+    case 'poll.vote': { // my vote shows straight away; the server's card replaces it
+      for (const box of Object.values(state.chatMsgs)) {
+        const i = box.list.findIndex((x) => x.poll?.id === d.id);
+        if (i < 0) continue;
+        const m = box.list[i];
+        box.list[i] = { ...m, poll: { ...m.poll, options: m.poll.options.map((o) => ({ ...o, votes: o.votes.filter((x) => x !== meId).concat(d.options.includes(o.id) ? [meId] : []) })) } };
+        emit('chat', {});
+      }
       persistSoon();
       return;
     }

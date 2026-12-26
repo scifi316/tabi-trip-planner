@@ -11,6 +11,7 @@ import { wideScreen, markRead as markNotifsRead } from './notifications.js';
 import { decodeImage, shrinkImage } from './photos.js';
 import { photoZoom, openOnPinch } from './photozoom.js';
 import { meetupChatHtml, openFromChat } from './meetups.js';
+import { pollHtml, onPollClick, newPoll } from './polls.js';
 import { cardHtml, onCardClick, openLobby, openPicker, soloCardHtml, onSoloCardClick, waitingOnMe } from './games.js';
 
 const PAGE = 40;
@@ -137,6 +138,7 @@ function msgHtml(m, { first, last }) {
     : m.pending ? `<span class="msg-time" aria-label="Sending">${icon('clock', 'small')}</span>` : `<time class="msg-time" datetime="${new Date(m.at).toISOString()}">${time(m.at)}</time>`;
   const body = del ? `<div class="bubble deleted">${icon('trash', 'small')}${mine ? 'You deleted this message' : 'Message deleted'}</div>`
     : m.kind === 'game' ? `<div class="bubble k-game">${cardHtml(m)}${status}</div>`
+    : m.kind === 'poll' && m.poll ? `<div class="bubble k-game k-poll">${pollHtml(m)}${status}</div>`
     : m.kind === 'solo' ? `<div class="bubble k-game">${soloCardHtml(m)}${status}</div>`
     : `<div class="bubble k-${m.kind}${big ? ' big' : ''}${m.media && !m.text ? ' bare' : ''}${(m.mentions || []).includes(meId()) ? ' at-me' : ''}">
         ${quoteHtml(m)}${mediaHtml(m)}${m.kind === 'meetup' && m.meetup ? meetupChatHtml(m) : m.text && m.kind !== 'gif' ? `<div class="msg-text">${big ? withEmojis(m.text) : richText(m)}</div>` : ''}${status}</div>`;
@@ -342,6 +344,7 @@ function renderHead() {
     ${roundel(c.id, 'big')}
     <button class="convo-title" data-members aria-label="${esc(c.name)}: ${c.dm ? 'their card' : 'who’s in this chat'}"><b>${esc(c.name)}</b>
       <span class="sub">${sub}</span></button>
+    <button class="icon-btn" data-new-poll aria-label="New poll" data-tip="Ask this chat something: a poll">${icon('poll')}</button>
     <button class="icon-btn games-btn" data-games aria-label="Games in this chat${waitingOnMe(c.id) ? `: ${waitingOnMe(c.id)} waiting for you` : ''}" data-tip="Games in this chat">${icon('game')}${waitingOnMe(c.id) ? `<span class="games-badge num">${waitingOnMe(c.id)}</span>` : ''}</button>`;
   const h = root().querySelector('[data-chead]');
   h.querySelector('[data-back]').onclick = () => { if (pushedHistory) history.back(); else closeConvo(); };
@@ -349,6 +352,7 @@ function renderHead() {
   h.querySelector('[data-games]').onclick = () => openLobby(c.id);
   h.style.setProperty('--chat-line', colorOf(c.id));
   root().querySelector('.convo').classList.toggle('is-dm', !!c.dm); // one to one: no names or pictures beside their messages
+  root().querySelector('[data-new-poll]')?.addEventListener('click', () => newPoll(openId));
 }
 function membersSheet(c) {
   const online = new Set(state.online || []);
@@ -519,7 +523,7 @@ function onMsgClick(e) {
   if (!el || Date.now() - pressedAt < 600) return;
   const m = msgById(el);
   if (!m) return;
-  if (!e.target.closest('[data-act], [data-rx]') && (onSoloCardClick(e) || onCardClick(e))) return; // a game's card, or a solo record
+  if (!e.target.closest('[data-act], [data-rx]') && (onPollClick(e, m) || onSoloCardClick(e) || onCardClick(e))) return; // a game's card, or a solo record
   const rx = e.target.closest('[data-rx]');
   if (rx) return react(m, rx.dataset.rx, !(m.reactions?.[rx.dataset.rx] || []).includes(meId()));
   if (e.target.closest('[data-act]')) return openActions(el);

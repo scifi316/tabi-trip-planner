@@ -318,6 +318,36 @@ export function openDb(dataDir) {
       updated_at INTEGER NOT NULL,
       PRIMARY KEY (meetup_id, user_id)
     );
+    -- Polls (2.10): asked in a chat, which decides who can vote. closes_at empty: open until someone closes it.
+    CREATE TABLE IF NOT EXISTS polls (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      chat TEXT NOT NULL,
+      question TEXT NOT NULL,
+      multi INTEGER NOT NULL DEFAULT 0,  -- more than one answer each
+      closes_at INTEGER,
+      closed_at INTEGER,
+      reminded_at INTEGER,
+      message_id INTEGER,                -- its card in the chat
+      client_id TEXT,                    -- from the phone, so a poll sent twice is made once
+      created_by INTEGER NOT NULL,
+      created_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS poll_options (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      poll_id INTEGER NOT NULL,
+      text TEXT NOT NULL,
+      place_id TEXT,
+      added_by INTEGER
+    );
+    CREATE INDEX IF NOT EXISTS poll_options_poll ON poll_options(poll_id);
+    CREATE TABLE IF NOT EXISTS poll_votes (
+      poll_id INTEGER NOT NULL,
+      option_id INTEGER NOT NULL,
+      user_id INTEGER NOT NULL,
+      at INTEGER NOT NULL,
+      PRIMARY KEY (option_id, user_id)
+    );
+    CREATE INDEX IF NOT EXISTS poll_votes_poll ON poll_votes(poll_id);
     -- Games (1.9): played inside a chat, which decides who can watch. kind 'c4' is Connect 4.
     -- status: invited -> active -> over, or invited -> declined | cancelled.
     CREATE TABLE IF NOT EXISTS games (
@@ -440,6 +470,7 @@ export function openDb(dataDir) {
   add('stays', 'checkout_by', 'TEXT');   // HH:MM; empty means the usual 10:00 (the leave-by card reads it)
   add('stays', 'access_notes', 'TEXT');  // door and Wi-Fi
   add('chat_messages', 'meetup_id', 'TEXT'); // a meet-up's card in the chat (TA-38)
+  add('chat_messages', 'poll_id', 'INTEGER'); // a poll's card in the chat (kind 'poll')
   add('chat_messages', 'game_id', 'INTEGER'); // a game's card in the chat (kind 'game')
   add('games', 'rules', 'INTEGER'); // pool's physics: 2 (spin) for games started from 1.8.22; empty is 1
   add('games', 'course', 'TEXT');   // mini golf's holes, a JSON list (2.1.0); empty is the 2.0 course's six

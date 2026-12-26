@@ -14,6 +14,7 @@ import { cleanExpense, CURRENCIES, rateAfterSwitch, rateFromBase } from './money
 import { createNotifier, prefsOf, cleanPrefs, NOTIFY_KINDS } from './notify.js';
 import { createMeetups } from './meetups.js';
 import { createHours } from './hours.js';
+import { createPolls } from './polls.js';
 import { parseHours } from '../public/js/hours.js';
 import { readiness, summary as readySummary, cleanReport } from './ready.js';
 import { imageSize } from './images.js';
@@ -1526,7 +1527,12 @@ export function createApp({ lookupHours = false, db, blobs, root, dataDir = '', 
     sendToUsers: (ids, msg) => { const set = new Set(ids); const data = JSON.stringify(msg); for (const c of clients) if (set.has(c.user.id)) sendTo(c, data); },
     viewersOf: (ch) => new Set([...clients].filter((c) => c.visible !== false && c.chatOpen === ch).map((c) => c.user.id)),
     notifier: { notify: (...a) => notifier.notify(...a) }, isReaction: (e) => isReaction(e),
-    meetupCard: (id) => (id ? meetups.card(id) : null),
+    meetupCard: (id) => (id ? meetups.card(id) : null), pollCard: (id) => (id ? polls.card(id) : null),
+  });
+  const polls = createPolls({
+    db, now, chat, nameOf: (id) => nameOf(id), notifier: { notify: (...a) => notifier.notify(...a) },
+    viewersOf: (ch) => new Set([...clients].filter((c) => c.visible !== false && c.chatOpen === ch).map((c) => c.user.id)),
+    placeName: (id) => db.prepare('SELECT name FROM places WHERE id = ? AND removed_at IS NULL').get(id)?.name || null,
   });
   const games = createGames({
     db, now, chat, nameOf: (id) => nameOf(id),
@@ -1686,6 +1692,8 @@ export function createApp({ lookupHours = false, db, blobs, root, dataDir = '', 
   const readyTimerAll = setInterval(readyChanged, 5 * 60e3);
   const meetupTimer = setInterval(() => { try { meetups.tick(); } catch (e) { console.error('[meetups]', e); } }, +env.MEETUP_TICK_MS || 20e3);
   meetupTimer.unref();
+  const pollTimer = setInterval(() => { try { polls.tick(); } catch (e) { console.error('[polls]', e); } }, +env.POLL_TICK_MS || 15e3);
+  pollTimer.unref();
   // Opening hours for places that don't have them yet (2.9). Only the real server looks them up (index.js), not tests.
   const hours = createHours({ db, now, ua: UA, url: env.OVERPASS_URL || undefined, onChange: (ids) => broadcastPlaces(ids.map(getPlace).filter(Boolean)) });
   const hoursTimer = lookupHours && !/^(0|off|no|false)$/i.test(env.HOURS_LOOKUP || '') ? setInterval(() => hours.tick(), 60e3) : null;
@@ -2178,12 +2186,12 @@ export function createApp({ lookupHours = false, db, blobs, root, dataDir = '', 
           // account (chat messages showing as "Someone", photos and emojis nobody can remove)
           for (const [t, c] of [['places', 'updated_by'], ['chat_messages', 'user_id'], ['daily_photos', 'user_id'], ['stays', 'created_by'], ['legs', 'created_by'],
             ['custom_emojis', 'created_by'], ['subgroups', 'created_by'], ['reactions', 'from_id'], ['reactions', 'to_id'], ['notifications', 'actor_id'],
-            ['meetups', 'created_by'], ['games', 'p1'], ['games', 'p2'], ['games', 'first'], ['games', 'winner'], ['game_moves', 'user_id'], ['solo_scores', 'user_id'],
+            ['meetups', 'created_by'], ['polls', 'created_by'], ['poll_options', 'added_by'], ['games', 'p1'], ['games', 'p2'], ['games', 'first'], ['games', 'winner'], ['game_moves', 'user_id'], ['solo_scores', 'user_id'],
             ['users', 'removed_by'], ['password_resets', 'created_by']]) {
             db.prepare(`UPDATE ${t} SET ${c} = ? WHERE ${c} = ?`).run(to.id, from.id);
           }
           // One row per person: where both accounts have one (the same reaction, like or answer), the new account's stays
-          for (const t of ['chat_reactions', 'photo_likes', 'meetup_answers', 'chat_reads']) {
+          for (const t of ['chat_reactions', 'photo_likes', 'meetup_answers', 'poll_votes', 'chat_reads']) {
             db.prepare(`UPDATE OR IGNORE ${t} SET user_id = ? WHERE user_id = ?`).run(to.id, from.id);
             db.prepare(`DELETE FROM ${t} WHERE user_id = ?`).run(from.id);
           }
@@ -2199,6 +2207,7 @@ export function createApp({ lookupHours = false, db, blobs, root, dataDir = '', 
           for (const [old, into] of renamed) {
             db.prepare('UPDATE chat_messages SET chat = ? WHERE chat = ?').run(into, old);
             db.prepare('UPDATE games SET chat = ? WHERE chat = ?').run(into, old);
+            db.prepare('UPDATE polls SET chat = ? WHERE chat = ?').run(into, old);
             for (const r of db.prepare('SELECT user_id, last_id FROM chat_reads WHERE chat = ?').all(old)) { // keep the furthest read
               db.prepare('INSERT INTO chat_reads(user_id, chat, last_id) VALUES(?, ?, ?) ON CONFLICT(user_id, chat) DO UPDATE SET last_id = MAX(last_id, excluded.last_id)').run(r.user_id, into, r.last_id);
             }
@@ -2405,6 +2414,11 @@ export function createApp({ lookupHours = false, db, blobs, root, dataDir = '', 
       }
       case 'chat.react': chat.react(user, d.id, String(d.emoji || ''), !!d.on); return { ok: true };
       case 'chat.read': chat.markRead(user.id, String(d.chat || ''), d.id); return { ok: true };
+      // ---- polls (2.10) ----
+      case 'poll.create': return polls.create(user, d);
+      case 'poll.vote': return polls.vote(user, d);
+      case 'poll.add': return polls.add(user, d);
+      case 'poll.close': return polls.end(user, d.id);
       // ---- games (played inside a chat) ----
       case 'game.create': return { ok: true, g: games.create(user, d) };
       case 'game.accept': return { ok: true, g: games.accept(user, d.id) };
@@ -2644,10 +2658,10 @@ export function createApp({ lookupHours = false, db, blobs, root, dataDir = '', 
   return {
     server,
     userCount,
-    close() { for (const c of clients) c.ws.terminate(); clearInterval(heartbeat); clearInterval(purge); clearInterval(reminderTimer); clearInterval(hoursTimer); clearInterval(readyTimerAll); clearInterval(meetupTimer); clearTimeout(readyTimer); clearTimeout(upkeepFirst); clearInterval(upkeepTimer); blobs.flushReads?.(); return new Promise((r) => server.close(r)); },
+    close() { for (const c of clients) c.ws.terminate(); clearInterval(heartbeat); clearInterval(purge); clearInterval(reminderTimer); clearInterval(hoursTimer); clearInterval(pollTimer); clearInterval(readyTimerAll); clearInterval(meetupTimer); clearTimeout(readyTimer); clearTimeout(upkeepFirst); clearInterval(upkeepTimer); blobs.flushReads?.(); return new Promise((r) => server.close(r)); },
     photoReminder, // for tests
     meetupTick: () => meetups.tick(), // for tests
-    hoursTick: () => hours.tick(),
+    hoursTick: () => hours.tick(), pollTick: () => polls.tick(),
     dropOrphanReceipts, // for tests
   };
 }

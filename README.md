@@ -114,6 +114,7 @@ A private, self-hosted web app for a group of friends travelling together: a sha
   - Whole-number physics like pool (`public/js/games/golf.js`): straight walls square to the course, steady rolling resistance (more in sand), slopes that pull the ball downhill (2.1), ramps that make it jump (2.2), moving blocks (2.3), and the ball drops only if it's slow enough over the cup. The server checks each putt with the same rules; every phone rolls it to the same spot.
 - [x] **Opens from the phone** (2.7): the page comes from the server and says which version it is; if that version is saved on the phone in full, every other file comes from there. Each version has its own cache and files are labelled with theirs (`X-Tabi-Build`), so two versions never mix. If the server takes over 3.5 seconds, the saved page opens instead. Changed files only are downloaded after an update.
 - [x] **Back** (2.7) closes the open card, sheet or Settings page first (`public/js/backstack.js`). **Keyboard shortcuts** on computers: press `?`.
+- [x] **Polls** (2.10) in any chat, with a deadline: a card with live votes, one answer or several, typed options or the trip's places, and anyone in the chat can add one. It closes by itself and tells everyone the result; people who haven't voted hear about it 15 minutes before. A vote made offline is sent when you're back.
 - [x] **Opening hours** (2.9), with a warning when a stop is planned for a day or time it's closed. The server looks them up from OpenStreetMap through the Overpass API, in the background: up to 20 places a request, at most one a minute, again every three weeks. Only the places' coordinates are sent. An entry is used only if its name clearly matches. Anyone can type hours in, and those are never replaced.
   - `public/js/hours.js` reads OpenStreetMap's format, including Japan's public holidays. Hours it doesn't fully understand count as unknown, so there's no warning rather than a wrong one.
   - `HOURS_LOOKUP=off` turns the lookups off; `OVERPASS_URL` points them at another Overpass server. The server needs to reach `overpass-api.de`.
@@ -229,7 +230,6 @@ Ideas, roughly in priority order:
 - [ ] **Better receipt reading**: try a cloud OCR option for faded thermal receipts, and recognise the tax-rate markers on Japanese receipts (※ and 軽 for the 8% rate) to split tax exactly.
 - [ ] **Travel times between stops** on the day line, from a self-hosted router (Valhalla or OSRM) or a cached estimate from distance.
 - [ ] **Drag-and-drop reordering** in the itinerary and on the line strip.
-- [ ] **Polls** for "where should we eat tonight?" with a deadline.
 - [ ] **Shared notes and packing lists** per day.
 - [ ] **Read-only share link** for family back home (no location, no money).
 - [ ] **Fully self-hosted map tiles**: a Japan PMTiles extract served by the app, so nothing depends on OpenFreeMap.
