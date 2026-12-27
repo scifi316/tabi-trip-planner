@@ -509,6 +509,11 @@ export function createApp({ lookupHours = false, db, blobs, root, dataDir = '', 
     } catch { return false; }
   }
 
+  const devKeyPage = (wrong) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>Tabi developer console</title>
+<style>:root{color-scheme:light dark}body{font:16px/1.5 system-ui,sans-serif;max-width:340px;margin:18vh auto 0;padding:0 20px}h1{font-size:20px}input,button{box-sizing:border-box;width:100%;font:inherit;padding:11px 14px;border-radius:12px;border:1px solid #8886;margin-top:10px}button{background:#2B3A67;color:#fff;font-weight:600}</style></head>
+<body><h1>Developer console</h1><p>${wrong ? 'That key isn\u2019t right.' : 'This device needs the developer key again.'} It\u2019s DEV_KEY in the server\u2019s .env.</p>
+<form method="post" action="/dev"><input type="text" name="username" value="tabi-developer" autocomplete="username" hidden><input type="password" name="devkey" autocomplete="current-password" aria-label="Developer key" placeholder="Developer key" required autofocus><button>Open</button></form></body></html>`;
+
   function serveStatic(req, res, pathname) {
     if (pathname === '/manifest.webmanifest') return serveManifest(req, res);
     for (const [prefix, dir] of STATIC_ROOTS) {
@@ -736,19 +741,31 @@ export function createApp({ lookupHours = false, db, blobs, root, dataDir = '', 
       }
       if (p === '/healthz') { const { servers, ...h } = getHealth(); return send(res, 200, { ok: true, ...h }); } // one "role" only: scripts read it
 
-      // Developer console entry: /dev?devkey=<DEV_KEY> once per device, then /dev
+      // Developer console entry: /dev?devkey=<DEV_KEY> once per device, then /dev. Each visit renews its 30 days.
       if (DEV_KEY && (p === '/dev' || p === '/dev/')) {
-        const k = url.searchParams.get('devkey');
+        const post = req.method === 'POST';
+        if (post && !sameOrigin(req)) return send(res, 403, 'Cross-site request refused.');
+        const k = post ? new URLSearchParams((await readRaw(req, 4096)).toString('utf8')).get('devkey') || '-' : url.searchParams.get('devkey');
+        // A device that was let in before, or a signed-in trip admin, gets a box for the key instead of "Not found":
+        // a home-screen app has no address bar to type it in (TA-82). For anyone else there's nothing here.
+        const known = parseCookies(req).tabi_dev_seen === '1' || !!auth.resolve(req)?.user?.is_admin;
+        const ask = (status, wrong) => {
+          res.writeHead(status, { 'Content-Type': MIME['.html'], 'Cache-Control': 'no-store', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'same-origin', ...res._extraHeaders });
+          return res.end(devKeyPage(wrong));
+        };
         if (k) {
           if (rateLimited(clientIp(req))) return send(res, 429, 'Too many attempts. Wait 10 minutes.');
-          if (!auth.safeEqual(k, DEV_KEY)) { devPush('op', { user: '-', op: 'dev.login', ok: false, error: 'wrong dev key', ip: clientIp(req) }); return send(res, 404, 'Not found'); }
+          if (!auth.safeEqual(k, DEV_KEY)) { devPush('op', { user: '-', op: 'dev.login', ok: false, error: 'wrong dev key', ip: clientIp(req) }); return known ? ask(403, true) : send(res, 404, 'Not found'); }
           addCookie(res, auth.makeCookie(req, 'tabi_dev', devToken, 30 * 86400));
+          addCookie(res, auth.makeCookie(req, 'tabi_dev_seen', '1', 400 * 86400));
           if (auth.gateEnabled) addCookie(res, auth.makeCookie(req, 'tabi_gate', auth.gateToken, 400 * 86400));
           console.log(`[dev] console unlocked from ${clientIp(req)}`);
-          res.writeHead(302, { Location: '/dev', 'Cache-Control': 'no-store', ...res._extraHeaders });
+          res.writeHead(post ? 303 : 302, { Location: '/dev', 'Cache-Control': 'no-store', ...res._extraHeaders });
           return res.end();
         }
-        if (!isDev(req)) return send(res, 404, 'Not found');
+        if (!isDev(req)) return known ? ask(403, false) : send(res, 404, 'Not found');
+        addCookie(res, auth.makeCookie(req, 'tabi_dev', devToken, 30 * 86400));
+        addCookie(res, auth.makeCookie(req, 'tabi_dev_seen', '1', 400 * 86400));
         res.writeHead(200, { 'Content-Type': MIME['.html'], 'Cache-Control': 'no-store', 'X-Tabi-Build': BUILD, 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer', ...res._extraHeaders });
         return res.end(fs.readFileSync(path.join(root, 'public/dev.html')));
       }
@@ -759,7 +776,12 @@ export function createApp({ lookupHours = false, db, blobs, root, dataDir = '', 
 
       // Private-link gate. Without the key the site looks like nothing is there.
       const gate = isDev(req) ? { ok: true } : auth.checkGate(req, url);
-      if (!gate.ok) return send(res, 404, 'Not found');
+      if (!gate.ok) {
+        // Signed in to the trip: that's proof enough, so a changed key or a lost cookie doesn't lock out a
+        // home-screen app (TA-82). People removed from the trip have no session left.
+        if (!auth.resolve(req)) return send(res, 404, 'Not found');
+        addCookie(res, auth.makeCookie(req, 'tabi_gate', auth.gateToken, 400 * 86400));
+      }
       if (gate.setCookie) {
         addCookie(res, gate.setCookie);
         if (req.method === 'GET' && !p.startsWith('/api/')) {

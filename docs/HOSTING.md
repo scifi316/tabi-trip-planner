@@ -230,7 +230,7 @@ docker compose start
 
 ## Developer console
 
-`https://trip.sanechristmas.party/dev?devkey=<DEV_KEY>` opens the developer console. Open it once per device; the browser then remembers it for 30 days, and you can go straight to `/dev`. It updates live.
+`https://trip.sanechristmas.party/dev?devkey=<DEV_KEY>` opens the developer console. Open it once per device; the browser then remembers it for 30 days after each visit, and you can go straight to `/dev`. If that runs out or the key changes, a device that was let in before (or a signed-in trip admin) gets a box to enter the key. Anyone else sees “Not found”. It updates live.
 
 It shows:
 - server and failover health
