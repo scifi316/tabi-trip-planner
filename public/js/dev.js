@@ -1,4 +1,4 @@
-// Developer console: read-only, live view of server state for debugging.
+// Developer console: a live view of server state for debugging, plus accounts and clearing expenses.
 // TA-7: each tab builds its controls once ("mount") and live data only redraws the parts that changed
 // ("update"), so typing, dropdowns, scrolling and taps aren't interrupted while events stream in.
 import { esc, cssColor } from './ui.js';
@@ -299,8 +299,12 @@ function mountAccounts() {
   el.innerHTML = `<h3>Accounts</h3>
     <p class="hint" style="margin-top:0" id="acct-hint"></p>
     <div class="tbl-wrap"><table><thead><tr><th>Person</th><th>Status</th><th>Ready for Japan</th><th>Recovery code</th><th>Devices</th><th>Last seen</th><th></th></tr></thead>
-    <tbody id="acct-body"><tr class="empty-row"><td colspan="7">Loading…</td></tr></tbody></table></div>`;
+    <tbody id="acct-body"><tr class="empty-row"><td colspan="7">Loading…</td></tr></tbody></table></div>
+    <div id="acct-manage"></div>`;
+  mountManage();
   $('#acct-body').addEventListener('click', async (e) => {
+    const m = e.target.closest('[data-manage]');
+    if (m) return openManage(+m.dataset.manage);
     const b = e.target.closest('[data-reset-link]');
     if (!b || b.disabled) return;
     b.disabled = true;
@@ -325,12 +329,81 @@ function updateAccounts() {
       <td>${({ saved: '<span class="badge good">saved</span>', pending: '<span class="badge warn">made, not saved yet</span>', unconfirmed: '<span class="badge">made (before 1.6), not confirmed</span>' })[p.recoveryStatus] || (p.recoverySet ? '<span class="badge good">set up</span>' : '<span class="badge warn">not set up</span>')}</td>
       <td class="num">${p.sessions?.n || 0}</td>
       <td>${p.online ? '<span class="badge good">app open</span>' : p.sessions?.last ? seenAgo(p.sessions.last) : '–'}</td>
-      <td>${p.removedAt || (!resetLinksOn && !resetLinks[p.id]) ? '' : resetLinks[p.id] ? `<input class="input" readonly value="${esc(resetLinks[p.id])}" style="width:260px;font-size:12px" onclick="this.select()">`
+      <td><button class="btn small" data-manage="${p.id}">Manage</button> ${p.removedAt || (!resetLinksOn && !resetLinks[p.id]) ? '' : resetLinks[p.id] ? `<input class="input" readonly value="${esc(resetLinks[p.id])}" style="width:260px;font-size:12px" onclick="this.select()">`
         : `<button class="btn small" data-reset-link="${p.id}">${p.resetLink ? 'New reset link' : 'Reset link'}</button>${p.resetLink ? `<div class="hint">a link is live until ${fmtTime(p.resetLink.expires_at)}</div>` : ''}`}</td></tr>`,
     'Nobody on the trip yet', { cols: 7, key: (p) => p.id, fresh: () => false });
 }
 
-// The console's only write action: clear all expenses (typed confirmation), and undo the last clear.
+// ---------- managing one account (2.11) ----------
+// Opened under the table, and only redrawn by what you do in it, so refreshes don't disturb it.
+let managing = null, manageMsg = '';
+async function userAction(action, body) {
+  const r = await fetch(`/api/dev/users/${action}`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || `That didn’t work (${r.status}).`);
+  return j;
+}
+function openManage(id) { managing = id; manageMsg = ''; renderManage(); $('#acct-manage')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
+function renderManage() {
+  const el = $('#acct-manage'), p = people.find((x) => x.id === managing);
+  if (!el) return;
+  if (!p) { el.innerHTML = manageMsg ? `<p class="hint" role="status">${esc(manageMsg)}</p>` : ''; return; }
+  const others = people.filter((x) => x.id !== p.id && !x.removedAt), name = esc(p.name);
+  el.innerHTML = `<div class="acct-manage"><div class="acct-row"><b>${name}</b> <span class="hint">#${p.id}${p.removedAt ? ', former member' : p.admin ? ', admin' : ''}</span><span style="flex:1"></span><button class="btn small" data-do="close">Done</button></div>
+    <p class="hint" role="status" data-msg>${esc(manageMsg)}</p>
+    <div class="acct-row"><label for="mg-name">Name</label><input class="input" id="mg-name" value="${name}" maxlength="24" autocomplete="off"><button class="btn small" data-do="rename">Rename</button></div>
+    ${p.removedAt ? '<div class="acct-row"><button class="btn small" data-do="restore">Bring back to the trip</button></div>' : `<div class="acct-row">
+      <button class="btn small" data-do="signout">Sign out everywhere (${p.sessions?.n || 0})</button>
+      <button class="btn small" data-do="admin" ${!p.admin && !resetLinksOn ? 'disabled title="Needs DEV_RESET_LINKS=on, as an admin can reset anyone’s password"' : ''}>${p.admin ? 'Remove as admin' : 'Make admin'}</button></div>`}
+    <h4>Combine with another account</h4>
+    <p class="hint">For someone with two accounts. Everything ${name} added, wrote, paid or owes moves to the account you pick, and ${name} is deleted.</p>
+    <div class="acct-row"><label for="mg-into">Move everything to</label><select class="input" id="mg-into"><option value="">Choose…</option>${others.map((x) => `<option value="${x.id}">${esc(x.name)} (#${x.id})</option>`).join('')}</select></div>
+    <div id="mg-preview"></div>
+    ${p.removedAt ? '' : `<h4>Remove from the trip</h4><p class="hint">They’re signed out and can’t sign in. Their expenses still count, and you can bring them back. Their votes and subgroups are lost.</p>
+    <div class="acct-row"><input class="input" id="mg-remove" placeholder="Type ${name}" aria-label="Type ${name} to confirm" autocomplete="off"><button class="btn small danger-fill" data-do="remove" disabled>Remove</button></div>`}</div>`;
+}
+function mountManage() {
+  const el = $('#acct-manage');
+  renderManage();
+  const same = (v) => v.trim().toLowerCase() === (people.find((x) => x.id === managing)?.name || '').toLowerCase();
+  el.addEventListener('input', (e) => {
+    if (e.target.id === 'mg-remove') el.querySelector('[data-do=remove]').disabled = !same(e.target.value);
+    if (e.target.id === 'mg-merge') el.querySelector('[data-do=merge]').disabled = !same(e.target.value);
+  });
+  el.addEventListener('change', async (e) => {
+    if (e.target.id !== 'mg-into') return;
+    const box = $('#mg-preview'), into = +e.target.value, from = managing;
+    box.innerHTML = '';
+    if (!into) return;
+    try {
+      const r = await userAction('merge-preview', { from, into });
+      if (managing !== from || +$('#mg-into')?.value !== into) return; // changed meanwhile
+      const words = { expenses: ['expense', 'expenses'], places: ['place', 'places'], messages: ['message', 'messages'], photos: ['photo', 'photos'], games: ['game', 'games'], votes: ['vote', 'votes'] };
+      const list = Object.entries(r.counts).filter(([, n]) => n).map(([k, n]) => `${n} ${words[k][n === 1 ? 0 : 1]}`).join(', ') || 'nothing they added';
+      box.innerHTML = `<p class="hint">Moves ${esc(list)} to <b>${esc(r.into)}</b>, private messages included.${r.active ? ` ${esc(r.from)}’s phones are signed out; they sign in as ${esc(r.into)}, with ${esc(r.into)}’s password.` : ''}${r.lastAdmin ? ` ${esc(r.into)} becomes the admin.` : ''} This can’t be undone here. A copy of the database is kept on the server first.</p>
+        <div class="acct-row"><input class="input" id="mg-merge" placeholder="Type ${esc(r.from)}" aria-label="Type ${esc(r.from)} to confirm" autocomplete="off"><button class="btn small danger-fill" data-do="merge" disabled>Combine into ${esc(r.into)}</button></div>`;
+    } catch (err) { box.innerHTML = `<p class="hint">${esc(err.message)}</p>`; }
+  });
+  el.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-do]');
+    if (!b || b.disabled) return;
+    const p = people.find((x) => x.id === managing), what = b.dataset.do;
+    if (what === 'close' || !p) { managing = null; manageMsg = ''; return renderManage(); }
+    b.disabled = true;
+    try {
+      if (what === 'rename') { const r = await userAction('rename', { id: p.id, name: $('#mg-name').value }); manageMsg = `Renamed to ${r.to}. They sign in with the new name.`; }
+      if (what === 'signout') { const r = await userAction('signout', { id: p.id }); manageMsg = `Signed out of ${r.devices} device${r.devices === 1 ? '' : 's'}.`; }
+      if (what === 'admin') { await userAction('admin', { id: p.id, on: !p.admin }); manageMsg = p.admin ? 'No longer an admin.' : 'Now an admin.'; }
+      if (what === 'restore') { await userAction('restore', { id: p.id }); manageMsg = `${p.name} is back on the trip.`; }
+      if (what === 'remove') { await userAction('remove', { id: p.id, confirm: $('#mg-remove').value }); manageMsg = `${p.name} was removed from the trip.`; }
+      if (what === 'merge') { const r = await userAction('merge', { from: p.id, into: +$('#mg-into').value, confirm: $('#mg-merge').value }); manageMsg = `${p.name} is now part of ${r.into}.${r.backup ? ` Copy from before: ${r.backup}` : ''}`; managing = null; }
+    } catch (err) { b.disabled = false; $('#acct-manage [data-msg]').textContent = err.message; return; }
+    await refreshPeople().catch(() => {});
+    updateAccounts(); renderManage();
+  });
+}
+
+// Clear all expenses (typed confirmation), and undo the last clear.
 let expMsg = '';
 async function renderExpensePanel() {
   if (!$('#exp-panel')) return;

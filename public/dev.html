@@ -54,6 +54,11 @@
     td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
     tr.new td { animation: flash 1.2s ease-out; }
     @keyframes flash { from { background: var(--accent-soft); } }
+    .acct-manage { margin-top: 12px; padding: 14px; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--surface-2); }
+    .acct-manage h4 { margin: 18px 0 4px; font-size: 14px; } .acct-manage .hint { margin: 4px 0 8px; }
+    .acct-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; font-size: 14px; }
+    .acct-row .input { width: auto; min-width: 180px; min-height: 36px; padding: 6px 10px; font-size: 14px; }
+    .acct-row .btn[disabled] { opacity: .5; }
     .toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
     .toolbar .input { width: auto; min-width: 200px; min-height: 36px; padding: 6px 10px; font-size: 14px; }
     .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; }

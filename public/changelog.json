@@ -2,6 +2,17 @@
   "about": "What's new in Tabi, newest first. Every release that changes package.json's version adds an entry here in the same pull request (test/changelog.test.mjs checks). Write changes for the people using the app, one short sentence each.",
   "releases": [
     {
+      "version": "2.11.0",
+      "date": "2026-12-27",
+      "tickets": [
+        "TA-83"
+      ],
+      "changes": [
+        "Two accounts for one person? They can now be combined, even while both are on the trip. Whoever runs the server does it from the developer console.",
+        "The developer console can also rename people, sign them out, and remove them or bring them back."
+      ]
+    },
+    {
       "version": "2.10.0",
       "date": "2026-12-26",
       "tickets": [

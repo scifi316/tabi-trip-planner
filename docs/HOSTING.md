@@ -241,7 +241,15 @@ It shows:
 - the server's calls to other services
 - the server log
 
-Its actions are **clearing all expenses** and, only when you turn it on, **password reset links**. Clearing expenses is under Overview → Expenses: you type CLEAR to confirm, and can choose everything or shared ones only. The last clear can be undone there or by an admin in Settings. Trip admins can do the same from Settings.
+Its actions are **managing accounts**, **clearing all expenses** and, only when you turn it on, **password reset links**.
+
+**Managing accounts** (since 2.11): under Overview → Accounts, press **Manage** next to someone.
+- **Combine with another account**, for one person with two. Everything the first one added, wrote, paid or owes moves to the second, private messages included, and the first is deleted. Balances stay the same. It can't be undone from the console, so a copy of the database is saved first as `data/backups/before-merge-<time>.db` (the newest five are kept). To go back to it, restore it as described above; anything done since is lost.
+- **Rename**, **sign out everywhere**, **remove from the trip** and **bring back**.
+- **Make or remove a trip admin.** Making one needs `DEV_RESET_LINKS=on`, because an admin can make a reset link for anyone. The trip always keeps at least one admin.
+- People are told about changes to their own account.
+
+Clearing expenses is under Overview → Expenses: you type CLEAR to confirm, and can choose everything or shared ones only. The last clear can be undone there or by an admin in Settings. Trip admins can do the same from Settings.
 
 Things to know:
 - **It shows everyone's location**, so only share the key with people you'd trust with that.
