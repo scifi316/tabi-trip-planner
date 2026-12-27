@@ -199,3 +199,11 @@ test('TA-82: "Not found" never traps someone who belongs: signed in, or let into
   ip = 2; let last; for (let i = 0; i < 40 && last !== 429; i++) last = (await send('guess')).status; assert.equal(last, 429, 'guessing is limited');
   await a.close(); d.close(); fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('TA-84: on a computer, picking a Settings page only swaps the page: nothing is rebuilt or scrolled away', () => {
+  const js = fs.readFileSync(path.join(ROOT, 'public/js/settings.js'), 'utf8'), css = fs.readFileSync(path.join(ROOT, 'public/app.css'), 'utf8');
+  const open = js.slice(js.indexOf('export function openSettingsPage'), js.indexOf('function showPage'));
+  assert.match(open, /if \(wideScreen\(\)[^{]*\{[^}]*showPage\(root\(\)\);[^}]*return;\s*\}/); assert.ok(open.indexOf('return;\n  }') < open.indexOf('render()'));
+  assert.doesNotMatch(js.slice(js.indexOf('function showPage'), js.indexOf('function showMenu')), /innerHTML|render\(/);
+  assert.match(css, /\.set-menu, \.set-detail \{ overflow-y: auto; scrollbar-gutter: stable;/, 'separate scrolling, with room kept for the scrollbar');
+});
