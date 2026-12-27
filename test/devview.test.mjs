@@ -232,7 +232,9 @@ test('seenAgo changes at most once a minute, so an Accounts row only redraws whe
 test('Accounts is built once and refreshed row by row', () => {
   const js = read('public/js/dev.js');
   assert.ok(!/renderAccountsPanel/.test(js), 'no function rebuilds the whole Accounts panel any more');
-  const upd = js.slice(js.indexOf('function updateAccounts'), js.indexOf('// The console’s only write action') > 0 ? js.indexOf('// The console’s only write action') : js.indexOf("// The console's only write action"));
+  const from = js.indexOf('function updateAccounts'), to = js.indexOf('// ---------- managing one account');
+  assert.ok(from > 0 && to > from);
+  const upd = js.slice(from, to);
   assert.match(upd, /patchRows\(\$\('#acct-body'\)/, 'rows are patched in place');
   assert.match(upd, /key: \(p\) => p\.id/, 'each row is keyed by the person');
   assert.ok(!/\.innerHTML\s*=/.test(upd), 'the panel is never rebuilt on refresh');

@@ -250,6 +250,93 @@ export function createApp({ lookupHours = false, db, blobs, root, dataDir = '', 
     broadcastGroups();
     for (const id of voted) broadcastPlace(id); // their votes are gone
   }
+  // Two accounts that are one person: everything `from` made, did or owes moves onto `to`, then `from` is
+  // deleted. Balances add up exactly as before. `by`: who asked (null: the developer console).
+  function mergeUsers(from, to, by) {
+    const touched = db.prepare('SELECT DISTINCT expense_id id FROM expense_shares WHERE user_id = ? UNION SELECT id FROM expenses WHERE paid_by = ?').all(from.id, from.id).map((r) => r.id);
+    const wasAdmin = !!from.is_admin && !db.prepare('SELECT 1 FROM users WHERE is_admin = 1 AND removed_at IS NULL AND id != ?').get(from.id);
+    const voted = db.prepare('SELECT DISTINCT place_id FROM votes WHERE user_id = ?').all(from.id).map((r) => r.place_id);
+    tx(() => {
+      // Both still on the trip: votes and subgroups move too (a former member has none), and the trip keeps an admin
+      for (const t of ['votes', 'subgroup_members']) {
+        db.prepare(`UPDATE OR IGNORE ${t} SET user_id = ? WHERE user_id = ?`).run(to.id, from.id);
+        db.prepare(`DELETE FROM ${t} WHERE user_id = ?`).run(from.id);
+      }
+      if (wasAdmin) db.prepare('UPDATE users SET is_admin = 1 WHERE id = ?').run(to.id);
+      if (!to.avatar && from.avatar) db.prepare('UPDATE users SET avatar = ? WHERE id = ?').run(from.avatar, to.id);
+      // Games and waves between the two would be with yourself: they no longer count
+      db.prepare("UPDATE games SET status = 'cancelled', ended_at = COALESCE(ended_at, ?) WHERE (p1 = ? AND p2 = ?) OR (p1 = ? AND p2 = ?)").run(now(), from.id, to.id, to.id, from.id);
+      db.prepare('DELETE FROM reactions WHERE (from_id = ? AND to_id = ?) OR (from_id = ? AND to_id = ?)').run(from.id, to.id, to.id, from.id);
+      for (const m of db.prepare('SELECT id, mentions FROM chat_messages WHERE mentions LIKE ?').all(`%${from.id}%`)) {
+        const ids = JSON.parse(m.mentions);
+        if (ids.includes(from.id)) db.prepare('UPDATE chat_messages SET mentions = ? WHERE id = ?').run(JSON.stringify([...new Set(ids.map((x) => (x === from.id ? to.id : x)))]), m.id);
+      }
+      // A share for both people on one expense becomes one share with both amounts
+      for (const s of db.prepare('SELECT * FROM expense_shares WHERE user_id = ?').all(from.id)) {
+        const both = db.prepare('SELECT * FROM expense_shares WHERE expense_id = ? AND user_id = ?').get(s.expense_id, to.id);
+        if (both) {
+          db.prepare('UPDATE expense_shares SET amount = amount + ?, weight = COALESCE(weight, 1) + COALESCE(?, 1) WHERE expense_id = ? AND user_id = ?').run(s.amount, s.weight, s.expense_id, to.id);
+          db.prepare('DELETE FROM expense_shares WHERE expense_id = ? AND user_id = ?').run(s.expense_id, from.id);
+        } else db.prepare('UPDATE expense_shares SET user_id = ? WHERE expense_id = ? AND user_id = ?').run(to.id, s.expense_id, from.id);
+      }
+      for (const it of db.prepare("SELECT rowid, user_ids FROM expense_items WHERE user_ids LIKE ?").all(`%${from.id}%`)) {
+        const ids = JSON.parse(it.user_ids).map((x) => (x === from.id ? to.id : x));
+        db.prepare('UPDATE expense_items SET user_ids = ? WHERE rowid = ?').run(JSON.stringify([...new Set(ids)]), it.rowid);
+      }
+      for (const [t, c] of [['expenses', 'paid_by'], ['expenses', 'created_by'], ['expenses', 'updated_by'], ['places', 'created_by'], ['places', 'removed_by'], ['activity', 'user_id'], ['attachments', 'created_by']]) {
+        db.prepare(`UPDATE ${t} SET ${c} = ? WHERE ${c} = ?`).run(to.id, from.id);
+      }
+      // TA-70 (#51): everything else they made or did moves too, so none of it points at a deleted
+      // account (chat messages showing as "Someone", photos and emojis nobody can remove)
+      for (const [t, c] of [['places', 'updated_by'], ['chat_messages', 'user_id'], ['daily_photos', 'user_id'], ['stays', 'created_by'], ['legs', 'created_by'],
+        ['custom_emojis', 'created_by'], ['subgroups', 'created_by'], ['reactions', 'from_id'], ['reactions', 'to_id'], ['notifications', 'actor_id'],
+        ['meetups', 'created_by'], ['polls', 'created_by'], ['poll_options', 'added_by'], ['games', 'p1'], ['games', 'p2'], ['games', 'first'], ['games', 'winner'], ['game_moves', 'user_id'], ['solo_scores', 'user_id'],
+        ['users', 'removed_by'], ['password_resets', 'created_by']]) {
+        db.prepare(`UPDATE ${t} SET ${c} = ? WHERE ${c} = ?`).run(to.id, from.id);
+      }
+      // Both voted in a one-answer poll: the vote of the account that stays counts
+      db.prepare('DELETE FROM poll_votes WHERE user_id = ? AND poll_id IN (SELECT id FROM polls WHERE multi = 0) AND poll_id IN (SELECT poll_id FROM poll_votes WHERE user_id = ?)').run(from.id, to.id);
+      // One row per person: where both accounts have one (the same reaction, like or answer), the new account's stays
+      for (const t of ['chat_reactions', 'photo_likes', 'meetup_answers', 'poll_votes', 'chat_reads']) {
+        db.prepare(`UPDATE OR IGNORE ${t} SET user_id = ? WHERE user_id = ?`).run(to.id, from.id);
+        db.prepare(`DELETE FROM ${t} WHERE user_id = ?`).run(from.id);
+      }
+      // Their direct messages become the new account's: "dm:<old>-<them>" is now "dm:<new>-<them>", joining any
+      // the new account already has with that person (a DM between the two accounts stays as it was)
+      const renamed = new Map();
+      for (const { chat: c } of db.prepare("SELECT DISTINCT chat FROM chat_messages WHERE chat LIKE 'dm:%' UNION SELECT DISTINCT chat FROM chat_reads WHERE chat LIKE 'dm:%' UNION SELECT DISTINCT chat FROM games WHERE chat LIKE 'dm:%'").all()) {
+        const pair = dmPair(c);
+        if (!pair || !pair.includes(from.id)) continue;
+        const other = pair[0] === from.id ? pair[1] : pair[0];
+        if (other !== to.id) renamed.set(c, dmId(to.id, other));
+      }
+      for (const [old, into] of renamed) {
+        db.prepare('UPDATE chat_messages SET chat = ? WHERE chat = ?').run(into, old);
+        db.prepare('UPDATE games SET chat = ? WHERE chat = ?').run(into, old);
+        db.prepare('UPDATE polls SET chat = ? WHERE chat = ?').run(into, old);
+        for (const r of db.prepare('SELECT user_id, last_id FROM chat_reads WHERE chat = ?').all(old)) { // keep the furthest read
+          db.prepare('INSERT INTO chat_reads(user_id, chat, last_id) VALUES(?, ?, ?) ON CONFLICT(user_id, chat) DO UPDATE SET last_id = MAX(last_id, excluded.last_id)').run(r.user_id, into, r.last_id);
+        }
+        db.prepare('DELETE FROM chat_reads WHERE chat = ?').run(old);
+      }
+      // A payment between the two accounts is now a payment to yourself: drop it
+      db.prepare("UPDATE expenses SET deleted_at = ? WHERE kind = 'payment' AND deleted_at IS NULL AND paid_by = ? AND id IN (SELECT expense_id FROM expense_shares WHERE user_id = ?) AND (SELECT COUNT(*) FROM expense_shares WHERE expense_id = expenses.id) = 1").run(now(), to.id, to.id);
+      db.prepare('DELETE FROM locations WHERE user_id = ?').run(from.id);
+      auth.revokeUser(from.id);
+      db.prepare('DELETE FROM users WHERE id = ?').run(from.id);
+    });
+    kickUser(from.id);
+    if (!from.removed_at) { broadcast({ t: 'loc', userId: from.id, loc: null }); broadcastGroups(); }
+    for (const id of voted) broadcastPlace(id);
+    if (wasAdmin) refreshClientsOf(to.id);
+    broadcast({ t: 'users', users: listUsers() });
+    for (const id of touched) broadcastExpense(id);
+    // Everyone's chats, photos, stays, travel and emojis now show the new account: send them again
+    broadcastStays(); broadcastLegs(); broadcastPhotos(); broadcast({ t: 'emojis', list: customEmojis() }); chat.sendChatList(onlineIds());
+    logActivity(by?.id ?? null, `${by?.name || 'The developer console'} merged ${from.name}’s ${from.removed_at ? 'old ' : ''}account into ${to.name}. Their expenses, messages, photos and everything else they added now count for ${to.name}.`);
+    notifier.notify([{ userId: to.id, kinds: ['people', 'expenses'], text: `${by?.name || 'The developer console'} moved everything from ${from.removed_at ? 'your old account' : 'the account'} (${from.name}) onto this one` }], { actorId: by?.id ?? null, ref: { type: 'user', id: to.id } });
+    return touched.length;
+  }
   function makeResetLink(target, createdBy) {
     const token = newToken();
     const hash = crypto.createHash('sha256').update(token).digest('hex');
@@ -2187,65 +2274,7 @@ export function createApp({ lookupHours = false, db, blobs, root, dataDir = '', 
         const to = db.prepare('SELECT * FROM users WHERE id = ? AND removed_at IS NULL').get(+d.into);
         if (!from) fail('Only a former member can be merged.');
         if (!to) fail('Choose someone who’s on the trip.');
-        const touched = db.prepare('SELECT DISTINCT expense_id id FROM expense_shares WHERE user_id = ? UNION SELECT id FROM expenses WHERE paid_by = ?').all(from.id, from.id).map((r) => r.id);
-        tx(() => {
-          // A share for both people on one expense becomes one share with both amounts
-          for (const s of db.prepare('SELECT * FROM expense_shares WHERE user_id = ?').all(from.id)) {
-            const both = db.prepare('SELECT * FROM expense_shares WHERE expense_id = ? AND user_id = ?').get(s.expense_id, to.id);
-            if (both) {
-              db.prepare('UPDATE expense_shares SET amount = amount + ?, weight = COALESCE(weight, 1) + COALESCE(?, 1) WHERE expense_id = ? AND user_id = ?').run(s.amount, s.weight, s.expense_id, to.id);
-              db.prepare('DELETE FROM expense_shares WHERE expense_id = ? AND user_id = ?').run(s.expense_id, from.id);
-            } else db.prepare('UPDATE expense_shares SET user_id = ? WHERE expense_id = ? AND user_id = ?').run(to.id, s.expense_id, from.id);
-          }
-          for (const it of db.prepare("SELECT rowid, user_ids FROM expense_items WHERE user_ids LIKE ?").all(`%${from.id}%`)) {
-            const ids = JSON.parse(it.user_ids).map((x) => (x === from.id ? to.id : x));
-            db.prepare('UPDATE expense_items SET user_ids = ? WHERE rowid = ?').run(JSON.stringify([...new Set(ids)]), it.rowid);
-          }
-          for (const [t, c] of [['expenses', 'paid_by'], ['expenses', 'created_by'], ['expenses', 'updated_by'], ['places', 'created_by'], ['places', 'removed_by'], ['activity', 'user_id'], ['attachments', 'created_by']]) {
-            db.prepare(`UPDATE ${t} SET ${c} = ? WHERE ${c} = ?`).run(to.id, from.id);
-          }
-          // TA-70 (#51): everything else they made or did moves too, so none of it points at a deleted
-          // account (chat messages showing as "Someone", photos and emojis nobody can remove)
-          for (const [t, c] of [['places', 'updated_by'], ['chat_messages', 'user_id'], ['daily_photos', 'user_id'], ['stays', 'created_by'], ['legs', 'created_by'],
-            ['custom_emojis', 'created_by'], ['subgroups', 'created_by'], ['reactions', 'from_id'], ['reactions', 'to_id'], ['notifications', 'actor_id'],
-            ['meetups', 'created_by'], ['polls', 'created_by'], ['poll_options', 'added_by'], ['games', 'p1'], ['games', 'p2'], ['games', 'first'], ['games', 'winner'], ['game_moves', 'user_id'], ['solo_scores', 'user_id'],
-            ['users', 'removed_by'], ['password_resets', 'created_by']]) {
-            db.prepare(`UPDATE ${t} SET ${c} = ? WHERE ${c} = ?`).run(to.id, from.id);
-          }
-          // One row per person: where both accounts have one (the same reaction, like or answer), the new account's stays
-          for (const t of ['chat_reactions', 'photo_likes', 'meetup_answers', 'poll_votes', 'chat_reads']) {
-            db.prepare(`UPDATE OR IGNORE ${t} SET user_id = ? WHERE user_id = ?`).run(to.id, from.id);
-            db.prepare(`DELETE FROM ${t} WHERE user_id = ?`).run(from.id);
-          }
-          // Their direct messages become the new account's: "dm:<old>-<them>" is now "dm:<new>-<them>", joining any
-          // the new account already has with that person (a DM between the two accounts stays as it was)
-          const renamed = new Map();
-          for (const { chat: c } of db.prepare("SELECT DISTINCT chat FROM chat_messages WHERE chat LIKE 'dm:%' UNION SELECT DISTINCT chat FROM chat_reads WHERE chat LIKE 'dm:%' UNION SELECT DISTINCT chat FROM games WHERE chat LIKE 'dm:%'").all()) {
-            const pair = dmPair(c);
-            if (!pair || !pair.includes(from.id)) continue;
-            const other = pair[0] === from.id ? pair[1] : pair[0];
-            if (other !== to.id) renamed.set(c, dmId(to.id, other));
-          }
-          for (const [old, into] of renamed) {
-            db.prepare('UPDATE chat_messages SET chat = ? WHERE chat = ?').run(into, old);
-            db.prepare('UPDATE games SET chat = ? WHERE chat = ?').run(into, old);
-            db.prepare('UPDATE polls SET chat = ? WHERE chat = ?').run(into, old);
-            for (const r of db.prepare('SELECT user_id, last_id FROM chat_reads WHERE chat = ?').all(old)) { // keep the furthest read
-              db.prepare('INSERT INTO chat_reads(user_id, chat, last_id) VALUES(?, ?, ?) ON CONFLICT(user_id, chat) DO UPDATE SET last_id = MAX(last_id, excluded.last_id)').run(r.user_id, into, r.last_id);
-            }
-            db.prepare('DELETE FROM chat_reads WHERE chat = ?').run(old);
-          }
-          // A payment between the two accounts is now a payment to yourself: drop it
-          db.prepare("UPDATE expenses SET deleted_at = ? WHERE kind = 'payment' AND deleted_at IS NULL AND paid_by = ? AND id IN (SELECT expense_id FROM expense_shares WHERE user_id = ?) AND (SELECT COUNT(*) FROM expense_shares WHERE expense_id = expenses.id) = 1").run(now(), to.id, to.id);
-          db.prepare('DELETE FROM users WHERE id = ?').run(from.id);
-        });
-        broadcast({ t: 'users', users: listUsers() });
-        for (const id of touched) broadcastExpense(id);
-        // Everyone's chats, photos, stays, travel and emojis now show the new account: send them again
-        broadcastStays(); broadcastLegs(); broadcastPhotos(); broadcast({ t: 'emojis', list: customEmojis() }); chat.sendChatList(onlineIds());
-        logActivity(user.id, `${user.name} merged ${from.name}’s old account into ${to.name}. Their expenses, messages, photos and everything else they added now count for ${to.name}.`);
-        notifier.notify([{ userId: to.id, kinds: ['people', 'expenses'], text: `${user.name} moved the expenses from your old account (${from.name}) onto this one` }], { actorId: user.id, ref: { type: 'user', id: to.id } });
-        return { ok: true, expenses: touched.length };
+        return { ok: true, expenses: mergeUsers(from, to, user) };
       }
       case 'user.resetLink': {
         requireAdmin();
@@ -2586,11 +2615,81 @@ export function createApp({ lookupHours = false, db, blobs, root, dataDir = '', 
   }
 
   // ---------- developer console API (read-only) ----------
+  // Managing accounts from the console (2.11). The people involved are told, and it's in the activity list.
+  // Making someone an admin needs DEV_RESET_LINKS: an admin can make a reset link for any account.
+  function devUsers(action, b) {
+    const one = (id, where = '') => { const u = db.prepare(`SELECT * FROM users WHERE id = ? ${where}`).get(+id || 0); if (!u) throw new Error('That account isn’t there any more. Reload the page.'); return u; };
+    const typed = (u) => { if (String(b.confirm || '').trim().toLowerCase() !== u.name.toLowerCase()) throw new Error(`Type ${u.name} to confirm.`); };
+    const lastAdmin = (u) => !!u.is_admin && !db.prepare('SELECT 1 FROM users WHERE is_admin = 1 AND removed_at IS NULL AND id != ?').get(u.id);
+    const n = (sql, ...a) => db.prepare(sql).get(...a).n;
+    const done = (op, u, extra = {}) => { devPush('op', { user: u.name, op: `dev.user.${op}`, ok: true, by: 'developer console', ...extra }); return extra; };
+    if (action === 'merge-preview' || action === 'merge') {
+      const from = one(b.from), to = one(b.into, 'AND removed_at IS NULL');
+      if (from.id === to.id) throw new Error('Pick two different accounts.');
+      if (action === 'merge-preview') return { from: from.name, into: to.name, active: !from.removed_at, lastAdmin: !from.removed_at && lastAdmin(from), counts: {
+        expenses: n("SELECT COUNT(*) n FROM expenses e WHERE deleted_at IS NULL AND (paid_by = ? OR EXISTS (SELECT 1 FROM expense_shares s WHERE s.expense_id = e.id AND s.user_id = ?))", from.id, from.id),
+        places: n('SELECT COUNT(*) n FROM places WHERE created_by = ?', from.id), messages: n('SELECT COUNT(*) n FROM chat_messages WHERE user_id = ? AND deleted_at IS NULL', from.id),
+        photos: n('SELECT COUNT(*) n FROM daily_photos WHERE user_id = ?', from.id), games: n('SELECT COUNT(*) n FROM games WHERE p1 = ? OR p2 = ?', from.id, from.id), votes: n('SELECT COUNT(*) n FROM votes WHERE user_id = ?', from.id) } };
+      typed(from);
+      const backup = backupBefore('merge');
+      const expenses = mergeUsers(from, to, null);
+      return done('merge', from, { into: to.name, expenses, backup });
+    }
+    const u = one(b.id);
+    if (action === 'rename') {
+      const name = validName(b.name);
+      if (!name) throw new Error('Enter a name up to 24 characters.');
+      if (db.prepare('SELECT 1 FROM users WHERE name = ? AND id != ?').get(name, u.id)) throw new Error(`Someone is already called ${name}.`);
+      db.prepare('UPDATE users SET name = ? WHERE id = ?').run(name, u.id);
+      broadcast({ t: 'users', users: listUsers() });
+      if (!u.removed_at && name !== u.name) notifier.notify([{ userId: u.id, kinds: ['security'], text: `Your name was changed to ${name} from the developer console. Use it to sign in.` }], { ref: { type: 'account', id: u.id } });
+      return done('rename', u, { to: name });
+    }
+    if (action === 'restore') {
+      if (!u.removed_at) throw new Error(`${u.name} is already on the trip.`);
+      db.prepare('UPDATE users SET removed_at = NULL, removed_by = NULL WHERE id = ?').run(u.id);
+      broadcast({ t: 'users', users: listUsers() });
+      logActivity(null, `The developer console brought ${u.name} back to the trip`);
+      return done('restore', u);
+    }
+    if (u.removed_at) throw new Error(`${u.name} isn’t on the trip.`);
+    if (action === 'signout') {
+      const devices = n('SELECT COUNT(*) n FROM sessions WHERE user_id = ?', u.id);
+      auth.revokeUser(u.id); kickUser(u.id);
+      return done('signout', u, { devices });
+    }
+    if (action === 'remove') {
+      if (lastAdmin(u)) throw new Error(`${u.name} is the only admin. Make someone else an admin first.`);
+      typed(u);
+      removeMember(u, null);
+      logActivity(null, `The developer console removed ${u.name} from the trip. Their expenses still count.`);
+      return done('remove', u);
+    }
+    if (action === 'admin') {
+      if (b.on && !DEV_RESET_LINKS) throw new Error('Making admins from here is off. Set DEV_RESET_LINKS=on in .env and restart, or ask a trip admin to do it in Settings.');
+      if (!b.on && lastAdmin(u)) throw new Error(`${u.name} is the only admin. Make someone else an admin first.`);
+      db.prepare('UPDATE users SET is_admin = ? WHERE id = ?').run(b.on ? 1 : 0, u.id);
+      broadcast({ t: 'users', users: listUsers() });
+      refreshClientsOf(u.id);
+      notifier.notify([{ userId: u.id, kinds: ['security'], text: b.on ? 'You were made a trip admin from the developer console' : 'Your trip admin role was removed from the developer console' }], { ref: { type: 'account', id: u.id } });
+      return done('admin', u, { on: !!b.on });
+    }
+    throw new Error('Unknown action.');
+  }
+  // A copy of the database next to it, before something that can't be undone. The newest five are kept.
+  function backupBefore(what) {
+    if (!dataDir) return null;
+    const dir = path.join(dataDir, 'backups'), name = `before-${what}-${new Date(now()).toISOString().slice(0, 19).replace(/[:T]/g, '-')}.db`;
+    fs.mkdirSync(dir, { recursive: true });
+    fs.rmSync(path.join(dir, name), { force: true });
+    db.exec(`VACUUM INTO '${path.join(dir, name).replace(/'/g, "''")}'`);
+    for (const f of fs.readdirSync(dir).filter((x) => x.startsWith(`before-${what}-`)).sort().slice(0, -5)) fs.rmSync(path.join(dir, f), { force: true });
+    return `backups/${name}`;
+  }
   function devApi(req, res, url, p) {
     const count = (sql) => db.prepare(sql).get().n;
     const names = Object.fromEntries(db.prepare('SELECT id, name FROM users').all().map((u) => [u.id, u.name]));
     if (p === '/api/dev/stream') return devSubscribe(req, res);
-    // The only actions in the console: clearing all expenses, and undoing the last clear.
     if (p === '/api/dev/expenses' && req.method === 'GET') return send(res, 200, { counts: expenseCounts(), last: lastExpenseReset() });
     // Accounts: a one-time password reset link for anyone (e.g. when the only admin is the one locked out).
     if (p === '/api/dev/reset-link' && req.method === 'POST') {
@@ -2603,6 +2702,10 @@ export function createApp({ lookupHours = false, db, blobs, root, dataDir = '', 
         notifier.notify([{ userId: target.id, kinds: ['security'], text: 'A password reset link was made for your account from the developer console.' }], { ref: { type: 'account', id: target.id } });
         return send(res, 200, { ok: true, ...link });
       }).catch((e) => send(res, 400, { error: e.message }));
+    }
+    if (p.startsWith('/api/dev/users/') && req.method === 'POST') {
+      if (!sameOrigin(req)) return send(res, 403, { error: 'Cross-site request refused.' });
+      return readBody(req).then((b) => send(res, 200, { ok: true, ...devUsers(p.slice('/api/dev/users/'.length), b || {}) })).catch((e) => send(res, 400, { error: e.message }));
     }
     if ((p === '/api/dev/expenses/reset' || p === '/api/dev/expenses/restore') && req.method === 'POST') {
       if (!sameOrigin(req)) return send(res, 403, { error: 'Cross-site request refused.' });
