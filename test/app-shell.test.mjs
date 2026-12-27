@@ -15,7 +15,7 @@ const SW = fs.readFileSync(path.join(ROOT, 'public/sw.js'), 'utf8');
 const tick = (ms = 5) => new Promise((r) => setTimeout(r, ms));
 
 // ---------- the service worker, with pretend caches and a pretend server ----------
-function worker(server, { stores = new Map(), waitScale = 0.01 } = {}) {
+function worker(server, { stores = new Map(), waitScale = 0.01, storage = null } = {}) {
   const keyOf = (r) => { const u = new URL(typeof r === 'string' ? r : r.url, 'https://tabi.test'); return u.pathname + u.search; };
   const cache = (m) => ({ match: async (r) => m.get(keyOf(r))?.clone(), put: async (r, res) => { m.set(keyOf(r), res); } });
   const caches = {
@@ -23,6 +23,7 @@ function worker(server, { stores = new Map(), waitScale = 0.01 } = {}) {
     has: async (n) => stores.has(n), keys: async () => [...stores.keys()], delete: async (n) => stores.delete(n),
     match: async (r) => { for (const m of stores.values()) { const h = m.get(keyOf(r)); if (h) return h.clone(); } },
   };
+  if (storage) for (const k of Object.keys(caches)) caches[k] = storage; // the phone's storage failing, or never answering
   const on = {}, asked = [];
   const ctx = vm.createContext({ caches, Response, Request, URL, AbortSignal, console, Promise,
     setTimeout: (f, ms) => setTimeout(f, ms * waitScale), clearTimeout,
@@ -86,6 +87,22 @@ test('no connection, or a server that hangs: the saved page and files, also afte
   assert.equal(await (await slow.get('/js/ui.js')).res.text(), '1 /js/ui.js', 'the late answer doesn’t mix version 2 into it');
 });
 
+test('TA-82: storage that fails or never answers doesn’t stop Tabi opening, or a new worker taking over', async () => {
+  for (const [how, storage] of [['fails', () => Promise.reject(new Error('storage lost'))], ['hangs', () => new Promise(() => {})]]) {
+    const w = worker((k) => file('1', k), { storage });
+    await (await w.fire('install')).settled;
+    assert.equal(await (await w.get('/', 'navigate')).res.text(), '1 /', how);
+    for (const f of ['/js/main.js', '/js/ui.js']) assert.equal(await (await w.get(f)).res.text(), `1 ${f}`, how);
+  }
+});
+
+test('TA-82: the page repairs itself if the app doesn’t start, without looping', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8'), main = fs.readFileSync(path.join(ROOT, 'public/js/main.js'), 'utf8');
+  assert.match(html, /<script type="module" src="\/js\/main\.js" onerror="tabiRescue\(\)">/);
+  assert.ok(html.indexOf('window.tabiRescue') < html.indexOf('src="/js/main.js"')); assert.match(html, /last < 600000\) return/);
+  assert.match(main, /window\.tabiStarted = true;[^\n]*\nboot\(\);/);
+});
+
 test('every module of the app is in the saved list, and everything in the list exists', () => {
   const list = [...SW.slice(SW.indexOf('const SHELL'), SW.indexOf('];')).matchAll(/'(\/[^']*)'/g)].map((m) => m[1]);
   for (const f of list) if (f !== '/' && !f.startsWith('/vendor/')) assert.ok(fs.existsSync(path.join(ROOT, 'public', f)), `${f} is gone: the app could never be saved in full`);
@@ -143,4 +160,15 @@ test('a card over a conversation: Back closes the card and stays in the conversa
   b.win.history.pushState({ chat: 'trip' });
   const done = s.open(() => { shut++; done(); });
   await back(b); assert.equal(shut, 1); assert.deepEqual(b.win.history.state, { chat: 'trip' });
+});
+
+test('TA-82: the server stops even with a developer console open', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tabi-stop-test-')), d = openDb(dir);
+  const a = createApp({ db: d, blobs: createBlobStore(dir, null), root: ROOT, dataDir: dir, env: { ...process.env, DEV_KEY: 'k' } });
+  await new Promise((r) => a.server.listen(0, r));
+  const at = `http://127.0.0.1:${a.server.address().port}`, cookie = (await fetch(`${at}/dev?devkey=k`, { redirect: 'manual' })).headers.getSetCookie()[0].split(';')[0];
+  const stream = await fetch(`${at}/api/dev/stream`, { headers: { cookie } }); assert.equal(stream.status, 200);
+  stream.body.getReader().read().catch(() => {}); // stays open
+  assert.equal(await Promise.race([a.close().then(() => 'stopped'), new Promise((r) => setTimeout(() => r('still waiting'), 3000))]), 'stopped');
+  d.close(); fs.rmSync(dir, { recursive: true, force: true });
 });

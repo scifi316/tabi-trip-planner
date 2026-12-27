@@ -38,15 +38,32 @@ const cacheOf = (build) => PREFIX + build;
 const buildOf = (res) => res.headers.get('X-Tabi-Build') || '';
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// The phone's storage can fail or never answer (iOS does both after an app has slept a long time). That must
+// never stop Tabi opening: every use of it on the way to a page or a file gets a moment at most, and after one
+// failure this worker goes straight to the server. (2.7.0 waited for storage every time: TA-82.)
+const STORE_WAIT_MS = 1500;
+let storeOk = true;
+async function fromStore(work, otherwise, { ms = STORE_WAIT_MS, last = false } = {}) {
+  if (!storeOk && !last) return otherwise;
+  const late = Symbol('late');
+  try {
+    const r = await Promise.race([work(), wait(ms).then(() => late)]);
+    if (r !== late) return r;
+  } catch { /* storage failed */ }
+  storeOk = false;
+  return otherwise;
+}
+
 let serving; // the version of the page opened last
 async function servingBuild() {
   if (serving === undefined) serving = await (await (await caches.open(META)).match('/build'))?.text() || '';
   return serving;
 }
-async function setServing(build) {
-  if (await servingBuild() === build) return;
+// Known at once, for the files the page is about to ask for; written down on the side
+function setServing(build) {
+  if (serving === build) return Promise.resolve();
   serving = build;
-  await (await caches.open(META)).put('/build', new Response(build));
+  return caches.open(META).then((c) => c.put('/build', new Response(build)));
 }
 const complete = new Set();
 async function isComplete(build) {
@@ -84,27 +101,26 @@ async function saveNow(build) {
 }
 
 self.addEventListener('install', (e) => {
-  e.waitUntil((async () => {
-    try { // the first visit: save the app now, so it opens offline next time
-      const build = buildOf(await fetch('/', { cache: 'no-cache', signal: AbortSignal.timeout(15000) }));
-      if (build) { await save(build); if (!(await servingBuild())) await setServing(build); }
-    } catch { /* offline: the next visit saves it */ }
-    await self.skipWaiting();
-  })());
+  const prepare = async () => { // the first visit: save the app now, so it opens offline next time
+    const build = buildOf(await fetch('/', { cache: 'no-cache', signal: AbortSignal.timeout(15000) }));
+    if (build) { await save(build); if (!(await servingBuild())) await setServing(build); }
+  };
+  // Offline, or storage that fails or hangs: take over all the same, and save the app on a later visit
+  e.waitUntil(Promise.race([prepare().catch(() => {}), wait(25000)]).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', (e) => { e.waitUntil(self.clients.claim()); });
 
-// Anything saved, whichever version: when there's no connection
-const anySaved = (req, opts = {}) => caches.match(req, { ignoreVary: true, ...opts });
+// Anything saved, whichever version: when there's no connection. The last resort, so storage gets longer.
+const anySaved = (key) => fromStore(() => caches.match(key, { ignoreVary: true }), undefined, { ms: 6000, last: true });
 
 async function openPage(e, req) {
   let shown = false; // the saved page went out instead: this version stays until the next visit
-  const net = fetch(req).then(async (res) => {
+  const net = fetch(req).then((res) => {
     const build = buildOf(res);
     if (build && !shown) {
-      await setServing(build);
+      const noted = setServing(build).catch(() => {});
       // Once the page has settled, so saving doesn't compete with it
-      if (!(await isComplete(build))) e.waitUntil(wait(4000).then(() => save(build)));
+      e.waitUntil(noted.then(() => isComplete(build)).then((done) => done || wait(4000).then(() => save(build))).catch(() => {}));
     }
     return res;
   });
@@ -114,24 +130,24 @@ async function openPage(e, req) {
     return (await isComplete(b)) ? (await caches.open(cacheOf(b))).match('/index.html') : undefined;
   };
   // Too slow: the saved page, which updates itself if the server turns out to have a newer one (main.js)
-  const slow = new URL(req.url).pathname === '/' ? wait(HTML_WAIT_MS).then(saved) : new Promise(() => {});
+  const slow = new URL(req.url).pathname === '/' ? wait(HTML_WAIT_MS).then(() => fromStore(saved)) : new Promise(() => {});
   try {
     const first = await Promise.race([net, slow.then((r) => { shown = !!r; return r; })]);
     return first || await net;
   } catch {
-    return (await saved()) || (await anySaved('/index.html')) || Response.error();
+    return (await fromStore(saved)) || (await anySaved('/index.html')) || Response.error();
   }
 }
-async function appFile(req, url) {
-  const build = await servingBuild();
+async function appFile(e, req, url) {
   const key = url.pathname;
-  if (!url.search && await isComplete(build)) {
-    const hit = await (await caches.open(cacheOf(build))).match(key, { ignoreVary: true });
-    if (hit) return hit;
-  }
+  const hit = url.search ? undefined : await fromStore(async () => {
+    const build = await servingBuild();
+    return (await isComplete(build)) ? (await caches.open(cacheOf(build))).match(key, { ignoreVary: true }) : undefined;
+  });
+  if (hit) return hit;
   try {
     const res = await fetch(req);
-    if (res.ok && !url.search && buildOf(res) && buildOf(res) === build) { const copy = res.clone(); caches.open(cacheOf(build)).then((c) => c.put(key, copy)).catch(() => {}); }
+    if (storeOk && res.ok && !url.search && buildOf(res) && buildOf(res) === serving) { const copy = res.clone(); e.waitUntil(caches.open(cacheOf(serving)).then((c) => c.put(key, copy)).catch(() => {})); }
     return res;
   } catch {
     return (await anySaved(key)) || Response.error();
@@ -150,7 +166,7 @@ self.addEventListener('fetch', (e) => {
       return;
     }
     if (url.pathname.startsWith('/api/') || url.pathname === '/ws') return;
-    e.respondWith(req.mode === 'navigate' ? openPage(e, req) : appFile(req, url));
+    e.respondWith(req.mode === 'navigate' ? openPage(e, req) : appFile(e, req, url));
     return;
   }
 
