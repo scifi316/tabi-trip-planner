@@ -32,7 +32,8 @@
         "TA-82"
       ],
       "changes": [
-        "Fixed: Tabi on an iPhone's home screen could stop opening when the phone's saved files weren't available. It now loads from the server instead, and repairs itself if it doesn't start."
+        "Fixed: Tabi on your home screen could get stuck on \"Not found\". Being signed in is now enough to open it.",
+        "Tabi also opens when the phone's saved files aren't available, and repairs itself if it doesn't start."
       ]
     },
     {
