@@ -51,7 +51,7 @@ const patchSelect = (sel, html) => { if (sel && document.activeElement !== sel) 
 
 async function get(path) {
   const r = await fetch(path, { credentials: 'same-origin' });
-  if (r.status === 404) throw new Error('Developer access expired. Open /dev?devkey=… again.');
+  if (r.status === 404) throw new Error('Developer access has run out. Reload this page to enter the key again.');
   if (!r.ok) throw new Error(`${path}: ${r.status}`);
   return r.json();
 }
