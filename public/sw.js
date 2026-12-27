@@ -15,7 +15,7 @@ const SHELL = [
   '/js/money.js', '/js/groups.js', '/js/tour.js', '/js/receipt.js', '/js/ocr.js', '/js/friends.js',
   '/js/notifications.js', '/js/photo.js', '/js/fx.js', '/js/owntracks.js', '/js/account.js', '/js/tooltip.js', '/js/notifpage.js', '/js/reactions.js', '/js/push.js', '/js/emoji.js', '/js/photos.js', '/js/stays.js', '/js/chat.js', '/js/android.js', '/js/basemap.js',
   '/js/ready.js', '/js/readycheck.js',
-  '/js/weather.js', '/js/nearby.js', '/js/hours.js', '/js/backstack.js', '/js/nearby-kinds.js', '/js/meetups.js', '/js/meetup-text.js',
+  '/js/weather.js', '/js/nearby.js', '/js/hours.js', '/js/polls.js', '/js/backstack.js', '/js/nearby-kinds.js', '/js/meetups.js', '/js/meetup-text.js',
   '/js/games.js', '/js/games/connect4.js', '/js/games/pool.js', '/js/games/pool-shots.js', '/js/games/pool-shots2.js', '/js/poolview.js', '/js/poolballs.js', '/js/poolcheck.js', '/js/games/temari.js', '/js/temariview.js', '/js/games/golf.js', '/js/golfview.js', '/js/games/battleship.js', '/js/battleshipview.js',
   '/vendor/maplibre-gl/maplibre-gl.mjs', '/vendor/maplibre-gl/maplibre-gl.css',
   '/vendor/maplibre-gl/maplibre-gl-worker.mjs',

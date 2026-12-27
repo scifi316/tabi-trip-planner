@@ -18,6 +18,7 @@ export const KINDS = {
   chatAll: { label: 'Chat: every message', help: 'Every new message in your chats, a few at a time. Off to start with.', icon: 'chat' },
   dms: { label: 'Direct messages', help: 'Every message someone sends just to you, a few at a time. Not while you have that chat open.', icon: 'chat' },
   meetups: { label: 'Meet-ups', help: 'A new meet-up you’re in, a change of place or time, 15 minutes before, and anyone running late.', icon: 'flag' },
+  polls: { label: 'Polls', help: 'Someone asks the group something, a poll you haven’t voted in is about to close, or it has a result.', icon: 'poll' },
   games: { label: 'Games', help: 'Someone challenges you, it’s your turn, or a game ends. Not while that game is on your screen.', icon: 'game' },
   photos: { label: 'Picture a day', help: 'Someone adds a photo of the day, and an evening reminder if the day has none yet.', icon: 'camera' },
   reactions: { label: 'Waves and reactions', help: 'Someone sends you a 👋 or another emoji. Turning this off also stops them popping up on screen.', icon: 'smile' },
