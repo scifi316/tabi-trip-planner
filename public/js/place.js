@@ -1,5 +1,6 @@
 // The place details sheet, shared by the map and the itinerary.
-import { state, on, op, userById, groupById, groupsOn, tripDays, effectiveStatus, voteCounts, dayStops, emit, byPlan } from './store.js';
+import { state, on, op, userById, groupById, groupsOn, tripDays, today, effectiveStatus, voteCounts, dayStops, emit, byPlan } from './store.js';
+import { parseHours, hoursOn, hoursText, hoursWarning, weekHours, newYearUnsure, hoursToForm, formToHours } from './hours.js';
 import { openSheet, esc, icon, avatar, STATUS, fmtDay, ago, googleDirections, googlePlace, toast, confirmSheet } from './ui.js';
 
 let current = null; // { id, sheet }
@@ -54,6 +55,44 @@ function timePatch(p, time) {
   return patch;
 }
 
+// ---------- opening hours (2.9) ----------
+let weekOpen = null; // the place whose week is unfolded, across redraws
+function hoursHtml(p, rules) {
+  if (!rules) return `<div class="hours none">${icon('clock', 'small')}<span class="grow">Opening hours not known</span><button class="btn small" data-hours-edit>Add</button></div>`;
+  const day = p.day || today(), warn = p.day ? hoursWarning(rules, p.day, p.time) : '';
+  const text = hoursText(hoursOn(rules, day)), when = p.day ? fmtDay(p.day) : 'Today';
+  return `<details class="hours${warn ? ' warn' : ''}"><summary>${icon('clock', 'small')}<span class="grow"><b>${esc(warn || text)}</b><span class="help">${esc(when)}${warn && text !== 'Closed' ? `: ${esc(text)}` : ''}</span></span>${icon('chevron-down', 'small')}</summary>
+    <table>${weekHours(rules, day).map((w) => `<tr class="${w.day === day ? 'on' : ''}"><th scope="row">${esc(fmtDay(w.day, { weekday: 'short', day: 'numeric' }))}${w.holiday ? ' <span class="help">holiday</span>' : ''}</th><td>${esc(w.text)}</td></tr>`).join('')}</table>
+    ${newYearUnsure(rules, day) ? '<p class="help">Many places change their hours around New Year. Check before you go.</p>' : ''}
+    <div class="hours-foot"><span class="help grow">${p.hoursSrc === 'user' ? 'Added by the group' : 'From OpenStreetMap, so check for anything important'}</span><button type="button" class="btn small" data-hours-edit>Change</button></div></details>`;
+}
+function editHours(p) {
+  const f = hoursToForm(parseHours(p.hours)) || { always: false, from: '', to: '', off: [] };
+  const off = new Set(f.off);
+  const s = openSheet({
+    title: 'Opening hours', sub: p.name,
+    body: `<div class="inline-fields" data-times><label class="field"><span>Opens</span><input class="input num" type="time" data-from value="${f.from}"></label>
+        <label class="field"><span>Closes</span><input class="input num" type="time" data-to value="${f.to}"></label></div>
+      <label class="row" style="padding:4px 0 14px"><span class="grow label">Open 24 hours</span><span class="switch"><input type="checkbox" data-always ${f.always ? 'checked' : ''} aria-label="Open 24 hours"><span></span></span></label>
+      <div class="field"><span>Closed every</span><div class="chips flush wrap" role="group" aria-label="Closed every">${[1, 2, 3, 4, 5, 6, 0].map((d) => `<button type="button" class="chip" data-off="${d}" aria-pressed="${off.has(d)}">${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d]}</button>`).join('')}</div></div>
+      ${p.hours && !hoursToForm(parseHours(p.hours)) ? '<p class="help">The hours now are more detailed than this form. Saving replaces them.</p>' : ''}
+      ${p.hoursSrc === 'user' ? '<button type="button" class="linklike" data-forget>Remove these, and use OpenStreetMap’s if it has any</button>' : ''}
+      <p class="err" data-err hidden></p>`,
+    foot: '<button class="btn" data-close>Cancel</button><button class="btn primary" data-save>Save</button>',
+  });
+  const $ = (q) => s.el.querySelector(q);
+  const fold = () => { $('[data-times]').hidden = $('[data-always]').checked; };
+  $('[data-always]').onchange = fold; fold();
+  s.el.querySelectorAll('[data-off]').forEach((b) => b.onclick = () => { const d = +b.dataset.off; off.has(d) ? off.delete(d) : off.add(d); b.setAttribute('aria-pressed', off.has(d)); });
+  const save = async (hours) => { s.close(); const r = await op('place.update', { id: p.id, patch: { hours, hoursSrc: hours ? 'user' : null } }); if (r.ok === false) toast(r.error); };
+  $('[data-forget]')?.addEventListener('click', () => save(null));
+  $('[data-save]').onclick = () => {
+    const h = formToHours({ always: $('[data-always]').checked, from: $('[data-from]').value, to: $('[data-to]').value, off: [...off] });
+    if (!h) { $('[data-err]').hidden = false; $('[data-err]').textContent = off.size === 7 ? 'It has to be open at least one day.' : 'Fill in when it opens and closes.'; return; }
+    save(h);
+  };
+}
+
 function render() {
   const p = state.places.get(current.id);
   if (!p) return;
@@ -84,6 +123,7 @@ function render() {
     .join('');
 
   const creator = userById(p.createdBy);
+  const rules = parseHours(p.hours);
   sheet.body.innerHTML = `
     ${p.removedAt ? `<div class="banner">
         <div><b>Previously interested.</b> ${esc(remover?.name || 'Someone')} removed this ${ago(p.removedAt)}. Only admins can see it.</div>
@@ -95,12 +135,13 @@ function render() {
       <label class="field"><span>Day</span>
         <select class="input" data-f="day">
           <option value="">Unscheduled</option>
-          ${days.map((d) => `<option value="${d}" ${d === p.day ? 'selected' : ''}>${esc(fmtDay(d))}</option>`).join('')}
+          ${days.map((d) => `<option value="${d}" ${d === p.day ? 'selected' : ''}>${esc(fmtDay(d))}${rules && hoursOn(rules, d).state === 'closed' ? ' (closed)' : ''}</option>`).join('')}
           ${p.day && !days.includes(p.day) ? `<option value="${p.day}" selected>${esc(fmtDay(p.day))}</option>` : ''}
         </select></label>
       <label class="field" style="flex:0 0 140px"><span>Time</span>
         <input class="input num" type="time" data-f="time" value="${esc(p.time || '')}"></label>
     </div>
+    ${p.removedAt ? '' : hoursHtml(p, rules)}
     ${groupChoices.length ? `<label class="field"><span>Who’s going</span>
       <select class="input" data-f="group">
         <option value="">Everyone</option>
@@ -134,7 +175,7 @@ function render() {
     </div>
 
     <label class="field"><span>Notes</span>
-      <textarea class="input" data-f="notes" rows="3" placeholder="Opening hours, tickets, what to order…">${esc(p.notes || '')}</textarea></label>
+      <textarea class="input" data-f="notes" rows="3" placeholder="Tickets, what to order…">${esc(p.notes || '')}</textarea></label>
     <label class="field"><span>Name</span>
       <input class="input" type="text" data-f="name" value="${esc(p.name)}"></label>
 
@@ -147,6 +188,9 @@ function render() {
   b.querySelector('[data-meet]')?.addEventListener('click', () => { sheet.close(); emit('meet-here', { name: p.name, lat: p.lat, lng: p.lng }); }); // TA-38
   const update = (patch) => op('place.update', { id: p.id, patch });
 
+  b.querySelector('[data-hours-edit]')?.addEventListener('click', () => editHours(p));
+  const more = b.querySelector('details.hours');
+  if (more) { more.open = weekOpen === p.id; more.ontoggle = () => { weekOpen = more.open ? p.id : null; }; }
   // Moving to another day appends it to the end of that day's line
   b.querySelector('[data-f=day]').onchange = (e) => update({ day: e.target.value || null, sort: Date.now() });
   b.querySelector('[data-f=time]').onchange = (e) => update(timePatch(p, e.target.value || null));

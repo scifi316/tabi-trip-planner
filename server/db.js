@@ -413,6 +413,9 @@ export function openDb(dataDir) {
   add('places', 'removed_at', 'INTEGER');
   add('places', 'removed_by', 'INTEGER');
   add('places', 'group_id', 'TEXT');
+  add('places', 'hours', 'TEXT');      // opening hours as OpenStreetMap writes them (2.9)
+  add('places', 'hours_src', 'TEXT');  // 'osm' looked up, 'user' typed in; empty: none known
+  add('places', 'hours_at', 'INTEGER'); // last looked up; empty: not yet
   add('sessions', 'user_agent', 'TEXT');
   add('users', 'avatar', 'TEXT');          // blob key of the profile photo
   add('users', 'notify_prefs', 'TEXT');    // JSON: { kind: true|false }, missing kinds use defaults

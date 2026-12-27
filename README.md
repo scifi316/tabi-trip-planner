@@ -114,6 +114,9 @@ A private, self-hosted web app for a group of friends travelling together: a sha
   - Whole-number physics like pool (`public/js/games/golf.js`): straight walls square to the course, steady rolling resistance (more in sand), slopes that pull the ball downhill (2.1), ramps that make it jump (2.2), moving blocks (2.3), and the ball drops only if it's slow enough over the cup. The server checks each putt with the same rules; every phone rolls it to the same spot.
 - [x] **Opens from the phone** (2.7): the page comes from the server and says which version it is; if that version is saved on the phone in full, every other file comes from there. Each version has its own cache and files are labelled with theirs (`X-Tabi-Build`), so two versions never mix. If the server takes over 3.5 seconds, the saved page opens instead. Changed files only are downloaded after an update.
 - [x] **Back** (2.7) closes the open card, sheet or Settings page first (`public/js/backstack.js`). **Keyboard shortcuts** on computers: press `?`.
+- [x] **Opening hours** (2.9), with a warning when a stop is planned for a day or time it's closed. The server looks them up from OpenStreetMap through the Overpass API, in the background: up to 20 places a request, at most one a minute, again every three weeks. Only the places' coordinates are sent. An entry is used only if its name clearly matches. Anyone can type hours in, and those are never replaced.
+  - `public/js/hours.js` reads OpenStreetMap's format, including Japan's public holidays. Hours it doesn't fully understand count as unknown, so there's no warning rather than a wrong one.
+  - `HOURS_LOOKUP=off` turns the lookups off; `OVERPASS_URL` points them at another Overpass server. The server needs to reach `overpass-api.de`.
 - [x] **Colours** (2.8): eight sets, each light and dark, picked per device in Settings, Appearance. Tabi's own is the default. They're CSS variables in `public/app.css` (`data-palette`), and `test/palettes.test.mjs` checks the text in each is readable.
 - [x] **Battleship** (2.6), two players, challenged and watched in a chat like the other games. Each player places five ships (5, 4, 3, 3 and 2 squares) on a 10 by 10 sea, in either order, then they take turns firing. A hit means another shot; sinking all five wins.
   - Placing: ships start somewhere random. Drag to move, tap to turn, or shuffle. Firing: tap a square to aim, then Fire (or tap it again). Keyboard: arrows and Enter for both.
@@ -225,7 +228,6 @@ Ideas, roughly in priority order:
 - [ ] **Show balances in each person's home currency** (USD, EUR and so on) alongside yen, using the converter's saved home currency.
 - [ ] **Better receipt reading**: try a cloud OCR option for faded thermal receipts, and recognise the tax-rate markers on Japanese receipts (※ and 軽 for the 8% rate) to split tax exactly.
 - [ ] **Travel times between stops** on the day line, from a self-hosted router (Valhalla or OSRM) or a cached estimate from distance.
-- [ ] **Opening hours and closed days** for each place, pulled from OpenStreetMap, with a warning when a stop is planned on a closed day.
 - [ ] **Drag-and-drop reordering** in the itinerary and on the line strip.
 - [ ] **Polls** for "where should we eat tonight?" with a deadline.
 - [ ] **Shared notes and packing lists** per day.
