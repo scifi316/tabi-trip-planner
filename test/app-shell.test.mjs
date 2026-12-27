@@ -172,3 +172,30 @@ test('TA-82: the server stops even with a developer console open', async () => {
   assert.equal(await Promise.race([a.close().then(() => 'stopped'), new Promise((r) => setTimeout(() => r('still waiting'), 3000))]), 'stopped');
   d.close(); fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('TA-82: "Not found" never traps someone who belongs: signed in, or let into the console before', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tabi-gate-test-')), d = openDb(dir), env = { ...process.env, DEV_KEY: 'dk', ACCESS_KEY: 'ak' };
+  const a = createApp({ db: d, blobs: createBlobStore(dir, null), root: ROOT, dataDir: dir, env });
+  await new Promise((r) => a.server.listen(0, r)); const at = `http://127.0.0.1:${a.server.address().port}`; let ip = 1;
+  const go = (u, cookie = '', o = {}) => fetch(at + u, { redirect: 'manual', ...o, headers: { cookie, 'CF-Connecting-IP': `10.1.0.${ip}`, ...o.headers } });
+  const jar = (r) => Object.fromEntries(r.headers.getSetCookie().map((c) => [c.slice(0, c.indexOf('=')), c.split(';')[0]])), age = (r, n) => +(r.headers.getSetCookie().find((c) => c.startsWith(`${n}=`)) || '').match(/Max-Age=(\d+)/)?.[1];
+  // A stranger sees nothing, whatever they send
+  for (const u of ['/', '/dev', '/dev?devkey=no', '/js/main.js', '/api/status']) assert.equal((await go(u)).status, 404, u);
+  assert.equal((await go('/dev', 'tabi_session=made-up; tabi_dev=made-up; tabi_gate=made-up')).status, 404);
+  const gate = jar(await go('/?key=ak')).tabi_gate;
+  const setup = await go('/api/setup', gate, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tripName: 'T', name: 'Kenny', password: 'secret123' }) }), kenny = jar(setup).tabi_session;
+  const code = JSON.parse(d.prepare("SELECT value FROM settings WHERE key = 'trip'").get().value).joinCode;
+  const sam = jar(await go('/api/join', gate, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code, name: 'Sam', password: 'secret123' }) })).tabi_session;
+  // Signed in, without the private-link cookie or with an old one: in, and given a new one
+  for (const c of [sam, `${sam}; tabi_gate=old`]) { const r = await go('/', c); assert.equal(r.status, 200); assert.equal(jar(r).tabi_gate, gate); }
+  d.prepare("UPDATE users SET removed_at = 1 WHERE name = 'Sam'").run(); assert.equal((await go('/', sam)).status, 404, 'not once they\u2019ve been removed'); d.prepare('UPDATE users SET removed_at = NULL').run();
+  // The console: each visit renews it; once it has run out, a box for the key, but only for a device let in before or an admin
+  const un = jar(await go('/dev?devkey=dk')); const visit = await go('/dev', un.tabi_dev); assert.equal(visit.status, 200); assert.equal(age(visit, 'tabi_dev'), 30 * 86400);
+  for (const c of [un.tabi_dev_seen, `${un.tabi_dev_seen}; tabi_dev=old`, kenny]) { const r = await go('/dev', c); assert.equal(r.status, 403); assert.match(await r.text(), /name="devkey"/); }
+  assert.equal((await go('/dev', sam)).status, 404, 'an ordinary member doesn\u2019t learn it exists'); assert.equal((await go('/api/dev/people', un.tabi_dev_seen)).status, 404, 'and the box opens nothing by itself');
+  const send = (key, o = {}) => go('/dev', un.tabi_dev_seen, { method: 'POST', body: new URLSearchParams({ devkey: key }), headers: { 'Content-Type': 'application/x-www-form-urlencoded', ...o } });
+  const no = await send('nope'); assert.equal(no.status, 403); assert.match(await no.text(), /isn\u2019t right/); assert.equal((await send('dk', { Origin: 'https://evil.example' })).status, 403);
+  const yes = await send('dk'); assert.equal(yes.status, 303); assert.equal(yes.headers.get('location'), '/dev'); assert.equal((await go('/dev', jar(yes).tabi_dev)).status, 200);
+  ip = 2; let last; for (let i = 0; i < 40 && last !== 429; i++) last = (await send('guess')).status; assert.equal(last, 429, 'guessing is limited');
+  await a.close(); d.close(); fs.rmSync(dir, { recursive: true, force: true });
+});
