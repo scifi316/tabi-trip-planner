@@ -93,11 +93,24 @@ let page = '';                 // '' is the menu
 let closePage = null, menuScroll = 0;
 export function openSettingsPage(id) {
   if (!PAGES[id]) return;
+  if (wideScreen() && root().querySelector('.set-page')) { // beside the menu: only the page changes, nothing is rebuilt or moves (TA-84)
+    page = id;
+    showPage(root());
+    root().querySelector('.set-detail').scrollTop = 0;
+    return;
+  }
   if (!page) menuScroll = root().scrollTop;
   page = id;
   closePage ||= wideScreen() ? null : openLayer(() => { closePage = null; showMenu(); });
   render();
   root().scrollTop = 0;
+}
+// Show the page that's picked, and mark its row in the menu
+function showPage(el) {
+  el.querySelector('.set-page').dataset.on = page;
+  for (const x of el.querySelectorAll('.set-detail > .section')) { x.hidden = x.dataset.page !== page; x.classList.remove('first'); }
+  el.querySelector('.set-detail > .section:not([hidden])')?.classList.add('first'); // the page's title already says what it is
+  el.querySelectorAll('[data-page-open]').forEach((b) => (b.dataset.pageOpen === page ? b.setAttribute('aria-current', 'true') : b.removeAttribute('aria-current')));
 }
 function showMenu() {
   closePage?.(); closePage = null;
@@ -146,6 +159,7 @@ export function render() {
 
   const wide = wideScreen();
   el.dataset.wide = wide;
+  const scrolled = ['.set-menu', '.set-detail'].map((q) => el.querySelector(q)?.scrollTop || 0);
   if (wide && !page) page = 'account'; // the menu always shows beside a page there
   if (page === 'android' && !admin) page = '';
   el.innerHTML = `
@@ -155,7 +169,12 @@ export function render() {
 
     ${wide || !page ? readyCardHtml({ downloading: !!download }) || recoveryBanner() : ''}
     <div class="set-wrap">
-    <nav class="set-menu" aria-label="Settings" ${wide || !page ? '' : 'hidden'}>${menuHtml(me, tr, admin)}</nav>
+    <nav class="set-menu" aria-label="Settings" ${wide || !page ? '' : 'hidden'}>${menuHtml(me, tr, admin)}
+    <div class="about-row"><div class="grow"><div class="label">Tabi ${esc(state.config.version || '')}</div>
+      <div class="help num">Build ${esc((document.querySelector('meta[name=tabi-build]')?.content || '').split('-').pop())}${state.config.server ? `, from ${esc(state.config.server)}` : ''}${state.config.build && state.config.build !== document.querySelector('meta[name=tabi-build]')?.content ? ' <b>(an update is waiting)</b>' : ''}</div></div>
+      <button class="btn small" data-hard-reload data-tip="Clears Tabi’s offline copy of the app and loads the newest version. Your data, saved maps and sign-in stay.">Reload app</button></div>
+    <p class="faint" style="font-size:12px;margin:0 20px 10px">Map data © OpenStreetMap contributors, tiles by OpenFreeMap / OpenMapTiles, search by Photon, <a href="https://open-meteo.com/" target="_blank" rel="noopener">weather data by Open-Meteo.com</a>. Directions open in Google Maps.</p>
+    </nav>
     <div class="set-detail" ${page ? '' : 'hidden'}>
     <section class="section" data-page="account"><h2>Your account</h2><div class="card">
       <div class="row"><button class="photo-btn" data-photo aria-label="Change your profile photo">${avatar(me, 'big')}<span class="photo-cam">${icon('camera', 'small')}</span></button>
@@ -296,13 +315,10 @@ export function render() {
     </div></section>
 
     </div></div>
-    ${wide || !page ? `<div class="about-row"><div class="grow"><div class="label">Tabi ${esc(state.config.version || '')}</div>
-      <div class="help num">Build ${esc((document.querySelector('meta[name=tabi-build]')?.content || '').split('-').pop())}${state.config.server ? `, from ${esc(state.config.server)}` : ''}${state.config.build && state.config.build !== document.querySelector('meta[name=tabi-build]')?.content ? ' <b>(an update is waiting)</b>' : ''}</div></div>
-      <button class="btn small" data-hard-reload data-tip="Clears Tabi’s offline copy of the app and loads the newest version. Your data, saved maps and sign-in stay.">Reload app</button></div>
-    <p class="faint" style="font-size:12px;margin:0 20px 10px">Map data © OpenStreetMap contributors, tiles by OpenFreeMap / OpenMapTiles, search by Photon, <a href="https://open-meteo.com/" target="_blank" rel="noopener">weather data by Open-Meteo.com</a>. Directions open in Google Maps.</p>` : ''}
   </div>`;
-  for (const x of el.querySelectorAll('.set-detail > .section')) x.hidden = x.dataset.page !== page;
-  el.querySelector('.set-detail > .section:not([hidden])')?.classList.add('first'); // the page's title already says what it is
+  showPage(el);
+  // On a computer the menu and the page scroll on their own: an update from someone else keeps both where they were
+  ['.set-menu', '.set-detail'].forEach((q, i) => { el.querySelector(q).scrollTop = scrolled[i]; });
 
   bind(el);
   el.querySelectorAll('[data-page-open]').forEach((b) => { b.onclick = () => openSettingsPage(b.dataset.pageOpen); });

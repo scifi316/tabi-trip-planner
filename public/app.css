@@ -2147,8 +2147,12 @@ button.bs-ship.bad { background-color: var(--bs-hit); }
 .set-detail > .section.first > h2 { display: none; }
 @media (min-width: 900px) and (min-height: 521px) {
   .screen-page > .page.set-page { max-width: 980px; }
-  .set-wrap { display: grid; grid-template-columns: 330px minmax(0, 1fr); align-items: start; }
-  .set-menu { position: sticky; top: 8px; }
+  /* The menu and the page each scroll on their own, so switching pages never moves the menu (TA-84) */
+  .screen-page:has(> .set-page) { overflow: hidden; padding-bottom: 0; }
+  .page.set-page { height: 100%; box-sizing: border-box; display: flex; flex-direction: column; }
+  .set-page > * { flex: none; }
+  .set-page > .set-wrap { flex: 1; min-height: 0; display: grid; grid-template-columns: 345px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+  .set-menu, .set-detail { overflow-y: auto; scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: var(--ink-3) transparent; overscroll-behavior: contain; padding-bottom: 24px; }
   .set-menu .set-row > .i:last-child, .set-menu .set-me > .i:last-child { visibility: hidden; }
   .set-detail > .section.first > h2 { display: block; }
 }

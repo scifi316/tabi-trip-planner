@@ -15,7 +15,7 @@ const SW = fs.readFileSync(path.join(ROOT, 'public/sw.js'), 'utf8');
 const tick = (ms = 5) => new Promise((r) => setTimeout(r, ms));
 
 // ---------- the service worker, with pretend caches and a pretend server ----------
-function worker(server, { stores = new Map(), waitScale = 0.01 } = {}) {
+function worker(server, { stores = new Map(), waitScale = 0.01, storage = null } = {}) {
   const keyOf = (r) => { const u = new URL(typeof r === 'string' ? r : r.url, 'https://tabi.test'); return u.pathname + u.search; };
   const cache = (m) => ({ match: async (r) => m.get(keyOf(r))?.clone(), put: async (r, res) => { m.set(keyOf(r), res); } });
   const caches = {
@@ -23,6 +23,7 @@ function worker(server, { stores = new Map(), waitScale = 0.01 } = {}) {
     has: async (n) => stores.has(n), keys: async () => [...stores.keys()], delete: async (n) => stores.delete(n),
     match: async (r) => { for (const m of stores.values()) { const h = m.get(keyOf(r)); if (h) return h.clone(); } },
   };
+  if (storage) for (const k of Object.keys(caches)) caches[k] = storage; // the phone's storage failing, or never answering
   const on = {}, asked = [];
   const ctx = vm.createContext({ caches, Response, Request, URL, AbortSignal, console, Promise,
     setTimeout: (f, ms) => setTimeout(f, ms * waitScale), clearTimeout,
@@ -86,6 +87,22 @@ test('no connection, or a server that hangs: the saved page and files, also afte
   assert.equal(await (await slow.get('/js/ui.js')).res.text(), '1 /js/ui.js', 'the late answer doesn’t mix version 2 into it');
 });
 
+test('TA-82: storage that fails or never answers doesn’t stop Tabi opening, or a new worker taking over', async () => {
+  for (const [how, storage] of [['fails', () => Promise.reject(new Error('storage lost'))], ['hangs', () => new Promise(() => {})]]) {
+    const w = worker((k) => file('1', k), { storage });
+    await (await w.fire('install')).settled;
+    assert.equal(await (await w.get('/', 'navigate')).res.text(), '1 /', how);
+    for (const f of ['/js/main.js', '/js/ui.js']) assert.equal(await (await w.get(f)).res.text(), `1 ${f}`, how);
+  }
+});
+
+test('TA-82: the page repairs itself if the app doesn’t start, without looping', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8'), main = fs.readFileSync(path.join(ROOT, 'public/js/main.js'), 'utf8');
+  assert.match(html, /<script type="module" src="\/js\/main\.js" onerror="tabiRescue\(\)">/);
+  assert.ok(html.indexOf('window.tabiRescue') < html.indexOf('src="/js/main.js"')); assert.match(html, /last < 600000\) return/);
+  assert.match(main, /window\.tabiStarted = true;[^\n]*\nboot\(\);/);
+});
+
 test('every module of the app is in the saved list, and everything in the list exists', () => {
   const list = [...SW.slice(SW.indexOf('const SHELL'), SW.indexOf('];')).matchAll(/'(\/[^']*)'/g)].map((m) => m[1]);
   for (const f of list) if (f !== '/' && !f.startsWith('/vendor/')) assert.ok(fs.existsSync(path.join(ROOT, 'public', f)), `${f} is gone: the app could never be saved in full`);
@@ -143,4 +160,50 @@ test('a card over a conversation: Back closes the card and stays in the conversa
   b.win.history.pushState({ chat: 'trip' });
   const done = s.open(() => { shut++; done(); });
   await back(b); assert.equal(shut, 1); assert.deepEqual(b.win.history.state, { chat: 'trip' });
+});
+
+test('TA-82: the server stops even with a developer console open', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tabi-stop-test-')), d = openDb(dir);
+  const a = createApp({ db: d, blobs: createBlobStore(dir, null), root: ROOT, dataDir: dir, env: { ...process.env, DEV_KEY: 'k' } });
+  await new Promise((r) => a.server.listen(0, r));
+  const at = `http://127.0.0.1:${a.server.address().port}`, cookie = (await fetch(`${at}/dev?devkey=k`, { redirect: 'manual' })).headers.getSetCookie()[0].split(';')[0];
+  const stream = await fetch(`${at}/api/dev/stream`, { headers: { cookie } }); assert.equal(stream.status, 200);
+  stream.body.getReader().read().catch(() => {}); // stays open
+  assert.equal(await Promise.race([a.close().then(() => 'stopped'), new Promise((r) => setTimeout(() => r('still waiting'), 3000))]), 'stopped');
+  d.close(); fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('TA-82: "Not found" never traps someone who belongs: signed in, or let into the console before', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tabi-gate-test-')), d = openDb(dir), env = { ...process.env, DEV_KEY: 'dk', ACCESS_KEY: 'ak' };
+  const a = createApp({ db: d, blobs: createBlobStore(dir, null), root: ROOT, dataDir: dir, env });
+  await new Promise((r) => a.server.listen(0, r)); const at = `http://127.0.0.1:${a.server.address().port}`; let ip = 1;
+  const go = (u, cookie = '', o = {}) => fetch(at + u, { redirect: 'manual', ...o, headers: { cookie, 'CF-Connecting-IP': `10.1.0.${ip}`, ...o.headers } });
+  const jar = (r) => Object.fromEntries(r.headers.getSetCookie().map((c) => [c.slice(0, c.indexOf('=')), c.split(';')[0]])), age = (r, n) => +(r.headers.getSetCookie().find((c) => c.startsWith(`${n}=`)) || '').match(/Max-Age=(\d+)/)?.[1];
+  // A stranger sees nothing, whatever they send
+  for (const u of ['/', '/dev', '/dev?devkey=no', '/js/main.js', '/api/status']) assert.equal((await go(u)).status, 404, u);
+  assert.equal((await go('/dev', 'tabi_session=made-up; tabi_dev=made-up; tabi_gate=made-up')).status, 404);
+  const gate = jar(await go('/?key=ak')).tabi_gate;
+  const setup = await go('/api/setup', gate, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tripName: 'T', name: 'Kenny', password: 'secret123' }) }), kenny = jar(setup).tabi_session;
+  const code = JSON.parse(d.prepare("SELECT value FROM settings WHERE key = 'trip'").get().value).joinCode;
+  const sam = jar(await go('/api/join', gate, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code, name: 'Sam', password: 'secret123' }) })).tabi_session;
+  // Signed in, without the private-link cookie or with an old one: in, and given a new one
+  for (const c of [sam, `${sam}; tabi_gate=old`]) { const r = await go('/', c); assert.equal(r.status, 200); assert.equal(jar(r).tabi_gate, gate); }
+  d.prepare("UPDATE users SET removed_at = 1 WHERE name = 'Sam'").run(); assert.equal((await go('/', sam)).status, 404, 'not once they\u2019ve been removed'); d.prepare('UPDATE users SET removed_at = NULL').run();
+  // The console: each visit renews it; once it has run out, a box for the key, but only for a device let in before or an admin
+  const un = jar(await go('/dev?devkey=dk')); const visit = await go('/dev', un.tabi_dev); assert.equal(visit.status, 200); assert.equal(age(visit, 'tabi_dev'), 30 * 86400);
+  for (const c of [un.tabi_dev_seen, `${un.tabi_dev_seen}; tabi_dev=old`, kenny]) { const r = await go('/dev', c); assert.equal(r.status, 403); assert.match(await r.text(), /name="devkey"/); }
+  assert.equal((await go('/dev', sam)).status, 404, 'an ordinary member doesn\u2019t learn it exists'); assert.equal((await go('/api/dev/people', un.tabi_dev_seen)).status, 404, 'and the box opens nothing by itself');
+  const send = (key, o = {}) => go('/dev', un.tabi_dev_seen, { method: 'POST', body: new URLSearchParams({ devkey: key }), headers: { 'Content-Type': 'application/x-www-form-urlencoded', ...o } });
+  const no = await send('nope'); assert.equal(no.status, 403); assert.match(await no.text(), /isn\u2019t right/); assert.equal((await send('dk', { Origin: 'https://evil.example' })).status, 403);
+  const yes = await send('dk'); assert.equal(yes.status, 303); assert.equal(yes.headers.get('location'), '/dev'); assert.equal((await go('/dev', jar(yes).tabi_dev)).status, 200);
+  ip = 2; let last; for (let i = 0; i < 40 && last !== 429; i++) last = (await send('guess')).status; assert.equal(last, 429, 'guessing is limited');
+  await a.close(); d.close(); fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('TA-84: on a computer, picking a Settings page only swaps the page: nothing is rebuilt or scrolled away', () => {
+  const js = fs.readFileSync(path.join(ROOT, 'public/js/settings.js'), 'utf8'), css = fs.readFileSync(path.join(ROOT, 'public/app.css'), 'utf8');
+  const open = js.slice(js.indexOf('export function openSettingsPage'), js.indexOf('function showPage'));
+  assert.match(open, /if \(wideScreen\(\)[^{]*\{[^}]*showPage\(root\(\)\);[^}]*return;\s*\}/); assert.ok(open.indexOf('return;\n  }') < open.indexOf('render()'));
+  assert.doesNotMatch(js.slice(js.indexOf('function showPage'), js.indexOf('function showMenu')), /innerHTML|render\(/);
+  assert.match(css, /\.set-menu, \.set-detail \{ overflow-y: auto; scrollbar-gutter: stable;/, 'separate scrolling, with room kept for the scrollbar');
 });
