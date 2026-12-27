@@ -2658,7 +2658,7 @@ export function createApp({ lookupHours = false, db, blobs, root, dataDir = '', 
   return {
     server,
     userCount,
-    close() { for (const c of clients) c.ws.terminate(); clearInterval(heartbeat); clearInterval(purge); clearInterval(reminderTimer); clearInterval(hoursTimer); clearInterval(pollTimer); clearInterval(readyTimerAll); clearInterval(meetupTimer); clearTimeout(readyTimer); clearTimeout(upkeepFirst); clearInterval(upkeepTimer); blobs.flushReads?.(); return new Promise((r) => server.close(r)); },
+    close() { for (const c of clients) c.ws.terminate(); clearInterval(heartbeat); clearInterval(purge); clearInterval(reminderTimer); clearInterval(hoursTimer); clearInterval(pollTimer); clearInterval(readyTimerAll); clearInterval(meetupTimer); clearTimeout(readyTimer); clearTimeout(upkeepFirst); clearInterval(upkeepTimer); blobs.flushReads?.(); return new Promise((r) => { server.close(r); server.closeAllConnections?.(); }); }, // an open developer console would keep it waiting for ever
     photoReminder, // for tests
     meetupTick: () => meetups.tick(), // for tests
     hoursTick: () => hours.tick(), pollTick: () => polls.tick(),

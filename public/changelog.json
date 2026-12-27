@@ -26,6 +26,16 @@
       ]
     },
     {
+      "version": "2.8.1",
+      "date": "2026-12-27",
+      "tickets": [
+        "TA-82"
+      ],
+      "changes": [
+        "Fixed: Tabi on an iPhone's home screen could stop opening when the phone's saved files weren't available. It now loads from the server instead, and repairs itself if it doesn't start."
+      ]
+    },
+    {
       "version": "2.8.0",
       "date": "2026-12-24",
       "tickets": [

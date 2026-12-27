@@ -450,4 +450,5 @@ if ('serviceWorker' in navigator && (isSecureContext)) {
   });
 }
 
+window.tabiStarted = true; // every module loaded: index.html needn't step in
 boot();

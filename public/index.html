@@ -19,6 +19,27 @@
   <link rel="stylesheet" href="/app.css">
   {{PRELOAD}}
   <script>
+    // The app didn't start (TA-82): a home-screen app has no address bar or reload button, so put it right here.
+    // If the server answers, clear the saved copy of the app and load it fresh, at most once in ten minutes.
+    // Your data, saved maps and sign-in stay.
+    window.tabiRescue = function () {
+      if (window.tabiStarted || window.tabiRescuing) return;
+      window.tabiRescuing = true;
+      var last = 0; try { last = +localStorage.getItem('tabi.rescue') || 0; } catch (e) { /* storage blocked */ }
+      if (Date.now() - last < 600000) return;
+      fetch('/healthz', { cache: 'no-store' }).then(function (r) {
+        if (!r.ok || window.tabiStarted) { window.tabiRescuing = false; return; }
+        try { localStorage.setItem('tabi.rescue', Date.now()); } catch (e) { return; } // can't count tries: never risk a loop
+        var tidy = [];
+        if (window.caches) tidy.push(caches.keys().then(function (ks) { return Promise.all(ks.filter(function (k) { return k.indexOf('tabi-shell-') === 0; }).map(function (k) { return caches.delete(k); })); }));
+        if (navigator.serviceWorker) tidy.push(navigator.serviceWorker.getRegistrations().then(function (rs) { return Promise.all(rs.map(function (x) { return x.unregister(); })); }));
+        var go = function () { location.replace('/?v=' + Date.now().toString(36)); };
+        Promise.race([Promise.all(tidy), new Promise(function (r) { setTimeout(r, 3000); })]).then(go, go);
+      }).catch(function () { window.tabiRescuing = false; }); // offline: nothing to load instead
+    };
+    setTimeout(window.tabiRescue, 20000);
+  </script>
+  <script>
     // Apply the saved theme before first paint to avoid a flash.
     (function () {
       var t = localStorage.getItem('tabi.theme') || 'system';
@@ -148,6 +169,6 @@
     </defs>
   </svg>
 
-  <script type="module" src="/js/main.js"></script>
+  <script type="module" src="/js/main.js" onerror="tabiRescue()"></script>
 </body>
 </html>
